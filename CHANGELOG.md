@@ -4,6 +4,12 @@ All notable changes to cc-continuity are documented here.
 
 ## [Unreleased]
 
+## [0.3.79] - 2026-11-28
+
+### Fixed
+
+- The split view no longer leaves a dead strip under the panes (issue #107, follow-up to #106 found by a user on the same samples). Both pane boxes stopped about 83 px above the viewport bottom in every header state (measured bottom y=2117 of a 2200 viewport, left and right alike). Two compounding causes: `main{padding:10px 28px 80px}` applied its 80 px page-scroll bottom padding to `main.split` as well, which makes no sense for fixed-height viewport-filling panes, and fitPanes() mixed units, subtracting the zoomed CSS paddings (pt+pb) from the screen budget, so the pane bottom landed at innerHeight - 0.25*pt - pb. `main.split` now carries its own padding-bottom of 10 px (the non-split page-scroll view keeps its 80 px) and the height mirrors the paddings through the zoom correctly: h = (innerHeight - headerHeight)/0.75 - (pt + pb). Both panes now reach the viewport bottom with only the deliberate 7.5 px gutter that mirrors the top padding, open and collapsed (measured gap 8 px), and the #106 transition re-fit keeps collapsing and re-opening exact (2680 to 2857 back to 2680 px). The header meta-row fade, the global page badge sequence, the visible-viewport page unit, the bottom clamp and every other viewer control are untouched. One test was written first (split gutter token, corrected formula tokens, old formula removed); the live proof standard was also corrected to assert the viewport bottom itself instead of self-consistency, which is how the strip had survived the #106 round.
+
 ## [0.3.78] - 2026-11-28
 
 ### Fixed
