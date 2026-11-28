@@ -952,3 +952,16 @@ def test_pane_sizing_wired_to_split_toggle():
     assert "fitPanes" in js
     assert js.count("fitPanes") >= 4  # definition + start + toggle + resize
     assert "addEventListener('resize'" in js
+
+
+def test_panes_refit_after_header_collapse_animation():
+    # issue #106: fitPanes ran synchronously while .hd was still animating
+    # max-height for 180 ms, so it measured the header mid-transition and
+    # nothing re-fitted at settle (collapsed pane bottom stuck at 1963 of a
+    # 2200 viewport; re-opened panes overflowed to 2271). The pane height
+    # must re-fit when the meta-row transition ends, in both directions.
+    d = transcript.render_html([("user", "x", None)], META)
+    js = d[d.index("<script>"):]
+    assert "'transitionend'" in js
+    assert "contains('hd')" in js  # re-fit only for the header meta-row animation
+    assert js.count("fitPanes") >= 5  # definition + start + toggle + resize + transitionend
