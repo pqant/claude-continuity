@@ -338,7 +338,7 @@ body.split header.mini .hdmini{width:calc(50% - 36px)}
 #panelsbtn,#panelbtn{position:absolute;left:50%;transform:translateX(-50%)}
 #panelsbtn,#panelbtn{color:#d1242f}
 [data-theme=dark] #panelsbtn,[data-theme=dark] #panelbtn{color:#ff7b72}
-main.split{max-width:none;display:flex;gap:28px;zoom:.75}
+main.split{max-width:none;display:flex;gap:28px;zoom:.75;padding-bottom:10px}
 main.split .panewrap{flex:1 1 50%;min-width:0;position:relative;display:flex}
 main.split .panewrap .pane{flex:1 1 auto;min-width:0;overflow-y:auto}
 .pagebadge{position:absolute;top:8px;right:12px;pointer-events:none;opacity:0;transition:opacity .4s ease;background:var(--hdr);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:3px 12px;font-size:20px;font-weight:700;box-shadow:0 1px 4px rgba(0,0,0,.18)}
@@ -418,7 +418,7 @@ sp.onchange=function(){spOn=sp.checked;mn.classList.toggle('split',sp.checked);d
 var panes=[].slice.call(mn.querySelectorAll('.pane'));
 function fitPanes(){if(!spOn){for(var k=0;k<panes.length;k++)panes[k].style.height='';return;}
 var cs=getComputedStyle(mn),pt=parseFloat(cs.paddingTop)||0,pb=parseFloat(cs.paddingBottom)||0;
-var hh=hdEl.offsetHeight||0,h=Math.max(200,(window.innerHeight-hh-pt-pb)/0.75);
+var hh=hdEl.offsetHeight||0,h=Math.max(200,(window.innerHeight-hh)/0.75-(pt+pb));
 for(var k=0;k<panes.length;k++)panes[k].style.height=h+'px';}
 function visH(pn){var r=pn.getBoundingClientRect();var sc=r.height/(pn.clientHeight||1)||1;
 var t0=Math.max(r.top,0),b0=Math.min(r.bottom,window.innerHeight||1e9);return Math.max(160,(b0-t0)/(sc||1));}
