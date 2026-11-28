@@ -4,6 +4,12 @@ All notable changes to cc-continuity are documented here.
 
 ## [Unreleased]
 
+## [0.3.78] - 2026-11-28
+
+### Fixed
+
+- The split-view pane height now re-fits when the header collapse animation finishes, so collapsing the top panel frees its space and re-opening does not overflow (issue #106, found by a user comparing open and collapsed screenshots). fitPanes() ran synchronously inside the header toggle handler while the header meta row (.hd) was still animating max-height over 180 ms, so it measured the mid-transition header height and nothing recomputed once the animation settled: measured in a real Chrome at a 2200 px viewport, after collapsing (settled header 42 px) the panes kept the stale 2552 px height measured at the mid-flight 196 px header and stopped at y=1963, leaving about 154 px of dead space under both panes; re-opening left them at 2785 px, overflowing the viewport by 71 px. The header now also re-runs fitPanes() on the meta-row transitionend event (guarded to the .hd target, so unrelated transitions cannot trigger it), keeping the immediate call for instant response, and the collapse/re-open pair lands both pane bottoms on the viewport bottom (2117) and restores the original open height exactly. The 180 ms fade animation is kept; page pagination, the pinned page badge, the badge sequence, the split toggle, search, theme and the session switcher are untouched. One test was written first (transitionend token, .hd guard, fifth fitPanes wiring).
+
 ## [0.3.77] - 2026-11-27
 
 ### Fixed
