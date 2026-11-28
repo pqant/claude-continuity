@@ -954,6 +954,23 @@ def test_pane_sizing_wired_to_split_toggle():
     assert "addEventListener('resize'" in js
 
 
+def test_split_panes_reach_viewport_bottom():
+    # issue #107: an 83 px dead strip stayed under both panes in every header
+    # state (measured pane bottom 2117 of a 2200 viewport). main's 80 px
+    # page-scroll bottom padding bled into split mode, and fitPanes subtracted
+    # the zoomed CSS paddings from the screen budget (bottom landed at
+    # innerHeight - 0.25*pt - pb). Split mode needs a symmetric gutter and a
+    # zoom-correct mirror; non-split keeps its 80 px.
+    d = transcript.render_html([("user", "x", None)], META)
+    rule = re.search(r"main\.split\{([^}]*)\}", d)
+    assert rule, "main.split rule required (issue #107)"
+    assert "padding-bottom:10px" in rule.group(1)
+    js = d[d.index("<script>"):]
+    assert "(window.innerHeight-hh)/0.75" in js  # paddings mirrored through the zoom
+    assert "-(pt+pb)" in js
+    assert "-hh-pt-pb)/0.75" not in js  # old unit-mixing formula is gone
+
+
 def test_panes_refit_after_header_collapse_animation():
     # issue #106: fitPanes ran synchronously while .hd was still animating
     # max-height for 180 ms, so it measured the header mid-transition and
