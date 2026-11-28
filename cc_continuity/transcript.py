@@ -410,6 +410,7 @@ function hcSet(v){hdEl.classList.toggle('mini',v);try{localStorage.setItem('hc',
 if(hcGet())hdEl.classList.add('mini');
 ps.onclick=function(){hcSet(!hdEl.classList.contains('mini'))};
 pb.onclick=function(){hcSet(false)};
+hdEl.addEventListener('transitionend',function(e){if(e.target.classList&&e.target.classList.contains('hd'))fitPanes();});
 var mn=document.querySelector('main'),sp=document.getElementById('sp');
 function spGet(){try{return localStorage.getItem('sp')!=='0'}catch(e){return true}}
 var spOn=spGet();sp.checked=spOn;mn.classList.toggle('split',spOn);document.body.classList.toggle('split',spOn);
