@@ -4,6 +4,16 @@ All notable changes to cc-continuity are documented here.
 
 ## [Unreleased]
 
+## [0.3.84] - 2026-11-29
+
+### Added
+
+- The merged document is now the default view and its session boundaries are unmistakable (issues #112 and #114, follow-ups to #109 and #110). The "Merge all sessions" checkbox renders checked and the merged all-sessions document builds automatically on load, so a reader lands straight in the continuous reading view (unchecking still restores the original single-session view, and the session switcher still opens any single session as its own page). Each merged session header is now a prominent modern divider: it stays pinned to the top of its pane while that session scrolls (sticky, split mode), so the reader always sees which session they are in; its background carries a soft tint of the session's accent (new `--accbg0-3` tokens defined in all three theme blocks), its title is accent-colored and bolder, and a 3 px accent border runs along its top, on top of the existing left band and content stripe. The page badge gained an explicit stacking level so it always stays above the sticky header. Four tests were written first (checkbox renders checked and init builds when checked, chips get the gallery namespace, the sidecar carries its own galleries, and the header is sticky with accent tint/border and an above-header badge), and the live proof drives a real Chrome over a seeded two-session fixture asserting the merged document exists on a plain open (no hash), each header's computed position is sticky with the accent tint and top border under zoom, the badge stacks above it, and clicking a merged image chip opens exactly its own session's gallery image.
+
+### Fixed
+
+- Clicking an image chip inside the merged document could open an image from a different session (issue #113). Two causes compounded: the merge namespaced element ids with the `s<nnn>-` prefix but left the chips' `data-g` pointing at the bare gallery id, so `getElementById` resolved to the hidden original export's gallery; and the per-export sidecar carried only the rendered sections, never the `.lbg` gallery divs themselves, so a merged session had no gallery of its own to resolve to at all (which is why the lookup always fell through to the original export and showed its image). The merge now rewrites `data-g` with the same prefix and the sidecar carries each export's own galleries, so a chip always opens the right image at the right index in its own session.
+
 ## [0.3.83] - 2026-11-29
 
 ### Fixed
