@@ -999,7 +999,7 @@ def test_merge_builder_desc_headers_lazy_mount():
     assert "IntersectionObserver" in d   # sidecars lazy mount on scroll
     assert ".content.js" in d            # per-export sidecar protocol
     assert "__ccMergePut" in d           # sidecar entry point
-    assert "#merge" in d                 # deep link (samples open merged)
+    assert "ccMergeBuild()" in d         # init builds the merged doc (issue #112)
 
 
 def test_merge_namespaces_embedded_ids():
@@ -1010,10 +1010,13 @@ def test_merge_namespaces_embedded_ids():
     assert "label[for]" in d
 
 
-def test_merge_unchecked_by_default_switcher_clears():
-    # no persistence: every fresh open starts unchecked (only #merge starts
-    # checked); choosing from the switcher clears any residual mg key
+def test_merge_default_checked_switcher_clears():
+    # issue #112: no persistence but default ON - every fresh open renders
+    # the checkbox checked and builds the merged document at init; choosing
+    # from the switcher clears any residual mg key
     d = transcript.render_html([("user", "x", None)], META)
+    assert 'id="mg" checked' in d
+    assert "if(mg.checked){ccMergeBuild();}" in transcript._MERGE_JS
     assert "localStorage.removeItem('mg')" in d
     assert "getElementById('s')" in d
 
@@ -1089,3 +1092,36 @@ def test_merge_session_header_spans_row():
     rule = css[i:css.index("}", i)]
     assert "width:auto" in rule
     assert "display:block" in rule
+
+# --- issue #113: merged chips must open their own gallery -------------------
+
+
+def test_merge_namespaces_chip_data_g():
+    # chips carry data-g pointing at their gallery id; the merge rewrites
+    # ids to s<nnn>-<id> but not data-g, so getElementById hit the hidden
+    # original export's bare-id gallery and a foreign session's image
+    # opened (issue #113)
+    js = transcript._MERGE_JS
+    assert "querySelectorAll('[data-g]')" in js
+    assert "setAttribute('data-g',pre+el.getAttribute('data-g'))" in js
+
+# --- issue #114: prominent modern session divider ----------------------------
+
+
+def test_merge_session_header_prominent_divider():
+    css = transcript._CSS
+    # soft accent tint tokens in all three theme blocks
+    for tok in ("--accbg0", "--accbg1", "--accbg2", "--accbg3"):
+        assert css.count(tok) >= 3, tok
+    # header: accent tint background, accent title, accent top border
+    for n in range(4):
+        i = css.index(f"main.merge section.c{n} .sesshd{{")
+        rule = css[i:css.index("}", i)]
+        assert f"background:var(--accbg{n})" in rule
+        assert f"color:var(--acc{n})" in rule
+        assert f"border-top:3px solid var(--acc{n})" in rule
+    # sticky at the pane top while its session scrolls (split mode)
+    assert "main.merge.split .sesshd{position:sticky;top:0;z-index:5}" in css
+    # the page badge must stay above the sticky header
+    i = css.index(".pagebadge{")
+    assert "z-index:6" in css[i:css.index("}", i)]
