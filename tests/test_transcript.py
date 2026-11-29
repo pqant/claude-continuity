@@ -1077,3 +1077,15 @@ def test_split_fit_targets_active_main():
     # heights and the badge sequence must follow whichever document is
     # actually shown (original or merged)
     assert "main.merge" in transcript._JS
+
+# --- issue #111: merged session header spans the row ------------------------
+
+
+def test_merge_session_header_spans_row():
+    # the base h2 rule caps width at max-content (inline chip look);
+    # merged session headers must fill their pane row instead
+    css = transcript._CSS
+    i = css.index("main.merge .sesshd{")
+    rule = css[i:css.index("}", i)]
+    assert "width:auto" in rule
+    assert "display:block" in rule
