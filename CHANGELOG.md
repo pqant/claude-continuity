@@ -4,6 +4,12 @@ All notable changes to cc-continuity are documented here.
 
 ## [Unreleased]
 
+## [0.3.80] - 2026-11-29
+
+### Fixed
+
+- Rotation no longer jumps the session index when an abandoned-startup orphan holds the next number (issue #108, live in the connector project: a plain claude startup registered session 296 at 07:19:50Z and was abandoned two seconds later when Claude Code native auto-resume attached the pane to a different conversation; SessionEnd(reason=resume) marked it off=true but left it ACTIVE with successor unset, tool_calls 0, no JSONL and no statusline metric, and that evening the /clear claim of 295 minted 297 instead of reusing 296). try_claim had two adoption proofs, BOOTSTRAPPING-never-attached (BUG-10) and pane-probe-dead (#98), and minted whenever neither matched; the orphan's recorded pane was the very pane the claimant was running in, so the pane probe answered "alive" by construction and a checklist of indirect signs (state value, off flag, pane name) kept leaking a new orphan class with every fix. The proof is now one direct invariant instead of a checklist: a candidate that never had a conversation (no user_prompt entry in its ledger, the check the CLI repair ghost-off already uses) and whose own sid reports no liveness (statusline metric absent or silent for 10+ minutes, the probe try_reuse_stalled already trusts) is a ghost and is adopted at its own index regardless of its pane. A live session keeps reporting its statusline metric, so it can never be hijacked through the new branch, and a record that really talked is still adoptable only through the unchanged #98 pane-dead path; the counter arithmetic, the sessions list, the off-clearing adoption write, the reused/reused_dead ledger marking and the BUG-10 branch are untouched. Four tests were written first (adoption with the shared live pane, the fresh-metric guard, the talked-record guard, and a fence that sweeps the project after every claim and fails if any unclaimed empty and silent record was left behind, encoding the standing no-index-jumping directive as a machine check).
+
 ## [0.3.79] - 2026-11-28
 
 ### Fixed
