@@ -314,9 +314,9 @@ def parse_conversation(lines: list[str]) -> list[Block]:
 #: throwaway spike; light vars + explicit dark theme + auto via
 #: prefers-color-scheme. ASCII only.
 _CSS = """
-:root{--bg:#fff;--fg:#1b1f24;--muted:#5b6672;--hdr:#f6f8fa;--line:#d8dee4;--user:#cde7d6;--userbg:#dcefe2;--userfg:#166f31;--asst:#eef2fb;--asstfg:#2f5fa8;--mark:#fff1a8;--code:#f0f2f5;--pre-bg:#0d1117;--pre-fg:#e6edf3;--acc0:#2f5fa8;--acc1:#1a7f37;--acc2:#9a6700;--acc3:#8250df}
-[data-theme=dark]{--bg:#0d1117;--fg:#d5dde6;--muted:#8b949e;--hdr:#161b22;--line:#30363d;--user:#2a4d36;--userbg:#1e3a29;--userfg:#7ce09a;--asst:#151d2b;--asstfg:#8db3f5;--mark:#8a6d1a;--code:#1f2530;--pre-bg:#010409;--pre-fg:#e6edf3;--acc0:#79c0ff;--acc1:#56d364;--acc2:#e3b341;--acc3:#d2a8ff}
-@media(prefers-color-scheme:dark){html[data-theme=auto]{--bg:#0d1117;--fg:#d5dde6;--muted:#8b949e;--hdr:#161b22;--line:#30363d;--user:#2a4d36;--userbg:#1e3a29;--userfg:#7ce09a;--asst:#151d2b;--asstfg:#8db3f5;--mark:#8a6d1a;--code:#1f2530;--pre-bg:#010409;--pre-fg:#e6edf3;--acc0:#79c0ff;--acc1:#56d364;--acc2:#e3b341;--acc3:#d2a8ff}}
+:root{--bg:#fff;--fg:#1b1f24;--muted:#5b6672;--hdr:#f6f8fa;--line:#d8dee4;--user:#cde7d6;--userbg:#dcefe2;--userfg:#166f31;--asst:#eef2fb;--asstfg:#2f5fa8;--mark:#fff1a8;--code:#f0f2f5;--pre-bg:#0d1117;--pre-fg:#e6edf3;--acc0:#2f5fa8;--acc1:#1a7f37;--acc2:#9a6700;--acc3:#8250df;--accbg0:#eaf1fb;--accbg1:#e9f6ec;--accbg2:#faf3e0;--accbg3:#f4eefc}
+[data-theme=dark]{--bg:#0d1117;--fg:#d5dde6;--muted:#8b949e;--hdr:#161b22;--line:#30363d;--user:#2a4d36;--userbg:#1e3a29;--userfg:#7ce09a;--asst:#151d2b;--asstfg:#8db3f5;--mark:#8a6d1a;--code:#1f2530;--pre-bg:#010409;--pre-fg:#e6edf3;--acc0:#79c0ff;--acc1:#56d364;--acc2:#e3b341;--acc3:#d2a8ff;--accbg0:#10233a;--accbg1:#0e2a18;--accbg2:#2b2410;--accbg3:#241633}
+@media(prefers-color-scheme:dark){html[data-theme=auto]{--bg:#0d1117;--fg:#d5dde6;--muted:#8b949e;--hdr:#161b22;--line:#30363d;--user:#2a4d36;--userbg:#1e3a29;--userfg:#7ce09a;--asst:#151d2b;--asstfg:#8db3f5;--mark:#8a6d1a;--code:#1f2530;--pre-bg:#010409;--pre-fg:#e6edf3;--acc0:#79c0ff;--acc1:#56d364;--acc2:#e3b341;--acc3:#d2a8ff;--accbg0:#10233a;--accbg1:#0e2a18;--accbg2:#2b2410;--accbg3:#241633}}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--fg);font:15.5px/1.6 -apple-system,system-ui,"Segoe UI",Roboto,sans-serif}
 header{position:sticky;top:0;background:var(--hdr);border-bottom:1px solid var(--line);padding:10px 22px;z-index:9;box-shadow:0 1px 4px rgba(0,0,0,.06)}
@@ -341,14 +341,14 @@ body.split header.mini .hdmini{width:calc(50% - 36px)}
 main.split{max-width:none;display:flex;gap:28px;zoom:.75;padding-bottom:10px}
 main.split .panewrap{flex:1 1 50%;min-width:0;position:relative;display:flex}
 main.split .panewrap .pane{flex:1 1 auto;min-width:0;overflow-y:auto}
-.pagebadge{position:absolute;top:8px;right:12px;pointer-events:none;opacity:0;transition:opacity .4s ease;background:var(--hdr);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:3px 12px;font-size:20px;font-weight:700;box-shadow:0 1px 4px rgba(0,0,0,.18)}
+.pagebadge{position:absolute;top:8px;right:12px;z-index:6;pointer-events:none;opacity:0;transition:opacity .4s ease;background:var(--hdr);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:3px 12px;font-size:20px;font-weight:700;box-shadow:0 1px 4px rgba(0,0,0,.18)}
 main:not(.split) .pagebadge{display:none}
 main.merge .sesshd{margin:30px 0 8px;padding:8px 12px;border-left:4px solid #7a7a7a;background:rgba(128,128,128,.14);font-size:1.05em;width:auto;display:block}
-main.merge section.c0 .sesshd{border-left-color:var(--acc0)}
-main.merge section.c1 .sesshd{border-left-color:var(--acc1)}
-main.merge section.c2 .sesshd{border-left-color:var(--acc2)}
-main.merge section.c3 .sesshd{border-left-color:var(--acc3)}
-main.merge .ccin{border-left:3px solid transparent;padding-left:10px;margin-left:2px}
+main.merge section.c0 .sesshd{border-left-color:var(--acc0);background:var(--accbg0);color:var(--acc0);border-top:3px solid var(--acc0)}
+main.merge section.c1 .sesshd{border-left-color:var(--acc1);background:var(--accbg1);color:var(--acc1);border-top:3px solid var(--acc1)}
+main.merge section.c2 .sesshd{border-left-color:var(--acc2);background:var(--accbg2);color:var(--acc2);border-top:3px solid var(--acc2)}
+main.merge section.c3 .sesshd{border-left-color:var(--acc3);background:var(--accbg3);color:var(--acc3);border-top:3px solid var(--acc3)}
+main.merge.split .sesshd{position:sticky;top:0;z-index:5}main.merge .ccin{border-left:3px solid transparent;padding-left:10px;margin-left:2px}
 main.merge section.c0 .ccin{border-left-color:var(--acc0)}
 main.merge section.c1 .ccin{border-left-color:var(--acc1)}
 main.merge section.c2 .ccin{border-left-color:var(--acc2)}
@@ -776,9 +776,9 @@ function ccMergeClear(){if(mgMain){mgMain.remove();mgMain=null;}var mnp=document
 function ccPaneObserver(pn){if(!pn._co){pn._co=new IntersectionObserver(function(es){es.forEach(function(e){if(e.isIntersecting){pn._co.unobserve(e.target);ccPh(e.target);}});},{root:pn,rootMargin:'600px'});}return pn._co;}
 function ccPh(ph){if(ph.getAttribute('data-load'))return;ph.setAttribute('data-load','1');var s=document.createElement('script');s.src=ph.getAttribute('data-src');s.onerror=function(){ph.textContent='(content not exported for merge - re-export after upgrade)';};document.head.appendChild(s);}
 var ccIo=new IntersectionObserver(function(es){es.forEach(function(e){if(e.isIntersecting){ccIo.unobserve(e.target);ccPh(e.target);}});},{rootMargin:'600px'});
-window.__ccMergePut=function(nnn,html){var sec=document.getElementById('ms'+nnn);if(!sec||sec.getAttribute('data-filled'))return;var t=document.createElement('template');t.innerHTML=html;var b=t.content,pre='s'+nnn+'-';b.querySelectorAll('[id]').forEach(function(el){el.id=pre+el.id;});b.querySelectorAll('[href]').forEach(function(el){var h=el.getAttribute('href')||'';if(h.length>1&&h.charAt(0)==='#')el.setAttribute('href','#'+pre+h.slice(1));});b.querySelectorAll('label[for]').forEach(function(el){el.setAttribute('for',pre+el.getAttribute('for'));});var d=document.createElement('div');d.className='ccin';d.appendChild(b);sec.appendChild(d);var p=sec.querySelector('.ccph');if(p)p.remove();sec.setAttribute('data-filled','1');};
+window.__ccMergePut=function(nnn,html){var sec=document.getElementById('ms'+nnn);if(!sec||sec.getAttribute('data-filled'))return;var t=document.createElement('template');t.innerHTML=html;var b=t.content,pre='s'+nnn+'-';b.querySelectorAll('[id]').forEach(function(el){el.id=pre+el.id;});b.querySelectorAll('[href]').forEach(function(el){var h=el.getAttribute('href')||'';if(h.length>1&&h.charAt(0)==='#')el.setAttribute('href','#'+pre+h.slice(1));});b.querySelectorAll('label[for]').forEach(function(el){el.setAttribute('for',pre+el.getAttribute('for'));});b.querySelectorAll('[data-g]').forEach(function(el){el.setAttribute('data-g',pre+el.getAttribute('data-g'));});var d=document.createElement('div');d.className='ccin';d.appendChild(b);sec.appendChild(d);var p=sec.querySelector('.ccph');if(p)p.remove();sec.setAttribute('data-filled','1');};
 var sws=document.getElementById('s');if(sws){sws.addEventListener('change',function(){try{localStorage.removeItem('mg');}catch(e){}});}
-if(mg){mg.onchange=function(){if(mg.checked)ccMergeBuild();else ccMergeClear();};if(location.hash==='#merge'){mg.checked=true;ccMergeBuild();}}
+if(mg){mg.onchange=function(){if(mg.checked)ccMergeBuild();else ccMergeClear();};if(mg.checked){ccMergeBuild();}}
 if(sp){var sp0=sp.onchange;sp.onchange=function(){if(sp0)sp0();if(mgMain){mgMain.classList.toggle('split',sp.checked);fitPanes();}};}
 """
 
@@ -876,7 +876,7 @@ def render_html(blocks: list[Block], meta: dict) -> str:
         '<div class="row2"><label><input type="checkbox" id="f"> '
         'matching blocks only</label>\n'
         '<label><input type="checkbox" id="sp"> 2-column &#183; 75%</label>\n'
-        '<label><input type="checkbox" id="mg"> Merge all sessions</label>\n'
+        '<label><input type="checkbox" id="mg" checked> Merge all sessions</label>\n'
         f'<button id="t">theme</button><span id="stats"></span><button id="panelsbtn" title="panel up">&#9650;</button></div></div>\n'
         f'<div class="hdmini" hidden><span class="v">&#8250; {_meta_val(meta, "name")} (cp-{_meta_val(meta, "nnn")})</span>'
         f'<button id="panelbtn" title="panel down">&#9660;</button></div></header>\n'
@@ -1032,7 +1032,7 @@ def export_session(jsonl_path: Path, dest_dir: Path, meta: dict,
         # pair so the staging mover carries it with the checkpoint.
         # Best-effort: a missing sidecar shows a note in the merged view.
         try:
-            secs, _w, _g, _c = _render_blocks(blocks)
+            secs, _w, galleries, _c = _render_blocks(blocks)
             try:
                 nnn_i = int(export_meta.get("nnn"))
             except (TypeError, ValueError):
@@ -1041,7 +1041,7 @@ def export_session(jsonl_path: Path, dest_dir: Path, meta: dict,
             atomic.write_bytes_fsync(
                 dest_dir / f"{stem}.content.js",
                 ("window.__ccMergePut(" + str(nnn_i) + ", "
-                 + json.dumps("".join(secs)) + ");\n").encode("utf-8"))
+                 + json.dumps("".join(secs) + "".join(galleries)) + ");\n").encode("utf-8"))
         except Exception:
             debug_log(f"sidecar skipped: {stem}.content.js")
         # Issue #16: refresh the per-project manifest the switcher reads.
