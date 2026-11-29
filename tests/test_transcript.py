@@ -982,3 +982,57 @@ def test_panes_refit_after_header_collapse_animation():
     assert "'transitionend'" in js
     assert "contains('hd')" in js  # re-fit only for the header meta-row animation
     assert js.count("fitPanes") >= 5  # definition + start + toggle + resize + transitionend
+
+# --- issue #109: merge all sessions ------------------------------------------
+
+
+def test_merge_all_sessions_checkbox():
+    d = transcript.render_html([("user", "x", None)], META)
+    assert 'id="mg"' in d
+    assert "Merge all sessions" in d
+
+
+def test_merge_builder_desc_headers_lazy_mount():
+    d = transcript.render_html([("user", "x", None)], META)
+    assert "CC_SESSIONS" in d            # the existing manifest drives it
+    assert "sesshd" in d                 # one header block per session
+    assert "IntersectionObserver" in d   # sidecars lazy mount on scroll
+    assert ".content.js" in d            # per-export sidecar protocol
+    assert "__ccMergePut" in d           # sidecar entry point
+    assert "#merge" in d                 # deep link (samples open merged)
+
+
+def test_merge_namespaces_embedded_ids():
+    # two sessions embedding the same id must not collide once merged
+    d = transcript.render_html([("user", "x", None)], META)
+    assert "querySelectorAll('[id]')" in d
+    assert "querySelectorAll('[href]')" in d
+    assert "label[for]" in d
+
+
+def test_merge_unchecked_by_default_switcher_clears():
+    # no persistence: every fresh open starts unchecked (only #merge starts
+    # checked); choosing from the switcher clears any residual mg key
+    d = transcript.render_html([("user", "x", None)], META)
+    assert "localStorage.removeItem('mg')" in d
+    assert "getElementById('s')" in d
+
+
+def test_export_writes_merge_sidecar(tmp_path):
+    proj = tmp_path / "proj"
+    dest = proj / "sessions" / "009" / "checkpoint"
+    stem = transcript.export_session(_fixture(tmp_path), dest, _meta())
+    assert stem
+    side = (dest / f"{stem}.content.js").read_text(encoding="utf-8")
+    assert side.startswith("window.__ccMergePut(")
+    assert "<section" in side            # the full chronological flow
+
+
+def test_export_sidecar_nnn_falls_back_to_dir(tmp_path):
+    proj = tmp_path / "proj"
+    dest = proj / "sessions" / "012" / "checkpoint"
+    m = _meta()
+    m.pop("nnn")
+    stem = transcript.export_session(_fixture(tmp_path), dest, m)
+    side = (dest / f"{stem}.content.js").read_text(encoding="utf-8")
+    assert side.startswith("window.__ccMergePut(12,")
