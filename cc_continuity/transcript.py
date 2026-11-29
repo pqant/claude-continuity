@@ -343,6 +343,8 @@ main.split .panewrap{flex:1 1 50%;min-width:0;position:relative;display:flex}
 main.split .panewrap .pane{flex:1 1 auto;min-width:0;overflow-y:auto}
 .pagebadge{position:absolute;top:8px;right:12px;pointer-events:none;opacity:0;transition:opacity .4s ease;background:var(--hdr);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:3px 12px;font-size:20px;font-weight:700;box-shadow:0 1px 4px rgba(0,0,0,.18)}
 main:not(.split) .pagebadge{display:none}
+main.merge .sesshd{margin:30px 0 8px;padding:8px 12px;border-left:4px solid #7a7a7a;background:rgba(128,128,128,.14);font-size:1.05em}
+main.merge .ccph{min-height:24px;color:#8a8a8a;font-style:italic}
 main{max-width:1160px;margin:0 auto;padding:10px 28px 80px}
 section.block{padding:6px 14px 12px;margin:10px 0;border-radius:10px}
 section.block.user{background:var(--userbg)}
@@ -751,30 +753,33 @@ def _split_panes(sections: list[str], weights: list[int]) -> tuple[str, str]:
     return "".join(left), "".join(sections[cut:])
 
 
-def render_html(blocks: list[Block], meta: dict) -> str:
-    """One complete readable HTML page for the conversation (v5 design).
+#: Issue #109: "Merge all sessions". The checkbox mounts every session of
+#: the project as one continuous DESC document (newest first) built from
+#: the per-export sidecars (<stem>.content.js); sections lazy-mount via
+#: IntersectionObserver so projects with hundreds of exports stay
+#: responsive, ids get namespaced per session, and the original single
+#: session view is never destroyed (unchecking restores it exactly).
+_MERGE_JS = r"""
+var mg=document.getElementById('mg'),mgMain=null;
+function ccMergeBuild(){if(mgMain)return;if(!window.CC_SESSIONS||!window.CC_SESSIONS.length)return;var sw=document.getElementById('s'),up=(sw&&sw.getAttribute('data-up'))||'../../../';var seen={},main=document.createElement('main');main.className='merge';(window.CC_SESSIONS||[]).forEach(function(en){var m=en.href.match(/sessions\/(\d+)\//);if(!m)return;var n=+m[1];if(seen[n])return;seen[n]=1;var sec=document.createElement('section');sec.id='ms'+n;var h=document.createElement('h2');h.className='sesshd';h.textContent=en.label+' (cp-'+n+')';sec.appendChild(h);var ph=document.createElement('div');ph.className='ccph';ph.textContent='loading...';ph.setAttribute('data-src',up+en.href.replace(/\.html$/,'.content.js'));sec.appendChild(ph);main.appendChild(sec);ccIo.observe(ph);});mgMain=main;var mnp=document.querySelector('main');mnp.style.display='none';mnp.parentNode.insertBefore(main,mnp.nextSibling);}
+function ccMergeClear(){if(mgMain){mgMain.remove();mgMain=null;}var mnp=document.querySelector('main');if(mnp)mnp.style.display='';}
+function ccPh(ph){if(ph.getAttribute('data-load'))return;ph.setAttribute('data-load','1');var s=document.createElement('script');s.src=ph.getAttribute('data-src');s.onerror=function(){ph.textContent='(content not exported for merge - re-export after upgrade)';};document.head.appendChild(s);}
+var ccIo=new IntersectionObserver(function(es){es.forEach(function(e){if(e.isIntersecting){ccIo.unobserve(e.target);ccPh(e.target);}});},{rootMargin:'600px'});
+window.__ccMergePut=function(nnn,html){var sec=document.getElementById('ms'+nnn);if(!sec||sec.getAttribute('data-filled'))return;var t=document.createElement('template');t.innerHTML=html;var b=t.content,pre='s'+nnn+'-';b.querySelectorAll('[id]').forEach(function(el){el.id=pre+el.id;});b.querySelectorAll('[href]').forEach(function(el){var h=el.getAttribute('href')||'';if(h.length>1&&h.charAt(0)==='#')el.setAttribute('href','#'+pre+h.slice(1));});b.querySelectorAll('label[for]').forEach(function(el){el.setAttribute('for',pre+el.getAttribute('for'));});var d=document.createElement('div');d.appendChild(b);sec.appendChild(d);sec.setAttribute('data-filled','1');};
+var sws=document.getElementById('s');if(sws){sws.addEventListener('change',function(){try{localStorage.removeItem('mg');}catch(e){}});}
+if(mg){mg.onchange=function(){if(mg.checked)ccMergeBuild();else ccMergeClear();};if(location.hash==='#merge'){mg.checked=true;ccMergeBuild();}}
+"""
 
-    ``meta`` keys (str unless noted): ``name, nnn, project, branch, head,
-    model, ratio (float|None), stem, span``. Sticky labeled header, search
-    + matching-blocks filter, theme toggle; user/assistant text blocks
-    only, no block indices.
+
+def _render_blocks(blocks: list[Block]) -> tuple[list[str], list[int],
+                                                  list[str], bool]:
+    """One rendered section per block, plus the split weights, the image
+    galleries and the chip flag (issue #109: extracted from render_html so
+    the merge sidecar reuses the exact chronological flow the page shows).
     """
-    ratio = meta.get("ratio")
-    ratio_s = "n/a" if ratio is None else f"{float(ratio):.1%}"
-    ext = switch_js = ""
-    # Unwired pages keep empty grid cells so auto-flow columns stay aligned.
-    switch = "<span></span><span></span>"
-    if meta.get("manifest_src"):
-        src = html.escape(str(meta["manifest_src"]), quote=True)
-        cur = html.escape(str(meta.get("self_href") or ""), quote=True)
-        up = src[:src.rfind("/") + 1]
-        ext = f'<script src="{src}"></script>\n'
-        switch = (f'<label for="s" id="slbl">Sessions</label>'
-                  f'<select id="s" data-cur="{cur}" data-up="{up}"></select>')
-        switch_js = _SWITCH_JS
-    sections = []
-    weights = []
-    galleries = []
+    sections: list[str] = []
+    weights: list[int] = []
+    galleries: list[str] = []
     has_chips = False
     for role, text, ts, *rest in blocks:
         images = rest[0] if rest else ()
@@ -814,6 +819,31 @@ def render_html(blocks: list[Block], meta: dict) -> str:
             f'<span class="ts">{_ts_hms(ts)}</span></h2>'
             f'<div class="body">{body}</div></section>')
         weights.append(len(text))
+    return sections, weights, galleries, has_chips
+
+
+def render_html(blocks: list[Block], meta: dict) -> str:
+    """One complete readable HTML page for the conversation (v5 design).
+
+    ``meta`` keys (str unless noted): ``name, nnn, project, branch, head,
+    model, ratio (float|None), stem, span``. Sticky labeled header, search
+    + matching-blocks filter, theme toggle; user/assistant text blocks
+    only, no block indices.
+    """
+    ratio = meta.get("ratio")
+    ratio_s = "n/a" if ratio is None else f"{float(ratio):.1%}"
+    ext = switch_js = ""
+    # Unwired pages keep empty grid cells so auto-flow columns stay aligned.
+    switch = "<span></span><span></span>"
+    if meta.get("manifest_src"):
+        src = html.escape(str(meta["manifest_src"]), quote=True)
+        cur = html.escape(str(meta.get("self_href") or ""), quote=True)
+        up = src[:src.rfind("/") + 1]
+        ext = f'<script src="{src}"></script>\n'
+        switch = (f'<label for="s" id="slbl">Sessions</label>'
+                  f'<select id="s" data-cur="{cur}" data-up="{up}"></select>')
+        switch_js = _SWITCH_JS
+    sections, weights, galleries, has_chips = _render_blocks(blocks)
     pl, pr = _split_panes(sections, weights)
     return (
         '<!doctype html><html data-theme="auto"><head><meta charset="utf-8">\n'
@@ -834,6 +864,7 @@ def render_html(blocks: list[Block], meta: dict) -> str:
         '<div class="row2"><label><input type="checkbox" id="f"> '
         'matching blocks only</label>\n'
         '<label><input type="checkbox" id="sp"> 2-column &#183; 75%</label>\n'
+        '<label><input type="checkbox" id="mg"> Merge all sessions</label>\n'
         f'<button id="t">theme</button><span id="stats"></span><button id="panelsbtn" title="panel up">&#9650;</button></div></div>\n'
         f'<div class="hdmini" hidden><span class="v">&#8250; {_meta_val(meta, "name")} (cp-{_meta_val(meta, "nnn")})</span>'
         f'<button id="panelbtn" title="panel down">&#9660;</button></div></header>\n'
@@ -841,7 +872,7 @@ def render_html(blocks: list[Block], meta: dict) -> str:
         f'<div class="panewrap"><div class="pane" id="pr">{pr}</div></div></main>\n'
         f'{"".join(galleries)}'
         f'{_LIGHTBOX if galleries or has_chips else ""}'
-        f'{ext}<script>{_JS}{switch_js}'
+        f'{ext}<script>{_JS}{switch_js}{_MERGE_JS}'
         f'{_LIGHTBOX_JS if galleries or has_chips else ""}'
         f'{_CHIP_PULSE_JS if has_chips else ""}</script></body>')
 
@@ -984,6 +1015,23 @@ def export_session(jsonl_path: Path, dest_dir: Path, meta: dict,
                     pass
             debug_log(f"export skipped: write failed for {stem}")
             return None
+        # Issue #109: per-export merge sidecar consumed by the "Merge all
+        # sessions" checkbox (window.__ccMergePut). Stem-prefixed like the
+        # pair so the staging mover carries it with the checkpoint.
+        # Best-effort: a missing sidecar shows a note in the merged view.
+        try:
+            secs, _w, _g, _c = _render_blocks(blocks)
+            try:
+                nnn_i = int(export_meta.get("nnn"))
+            except (TypeError, ValueError):
+                m = re.search(r"/sessions/(\d+)/", eff.as_posix() + "/")
+                nnn_i = int(m.group(1)) if m else 0
+            atomic.write_bytes_fsync(
+                dest_dir / f"{stem}.content.js",
+                ("window.__ccMergePut(" + str(nnn_i) + ", "
+                 + json.dumps("".join(secs)) + ");\n").encode("utf-8"))
+        except Exception:
+            debug_log(f"sidecar skipped: {stem}.content.js")
         # Issue #16: refresh the per-project manifest the switcher reads.
         # When exporting into a staging dir the mover refreshes at the
         # final dir instead. Guarded belt-and-braces; never raises.
