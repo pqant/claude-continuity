@@ -4,6 +4,12 @@ All notable changes to cc-continuity are documented here.
 
 ## [Unreleased]
 
+## [0.3.83] - 2026-11-29
+
+### Fixed
+
+- Merged session headers now span the full width of their pane row (issue #111, follow-up to #110). The base heading rule caps `h2` at `max-content` to keep the chip look the single-session view uses, so the "session-N ... (cp-N)" block inside the merged document shrank to the width of its text and the colored accent band and per-session stripe looked cut off. The merged rule now overrides that with `width:auto;display:block`, so every session header fills its pane in both split and non-split layouts, the accent band stays pinned at the left edge of the full-width header, and each session reads as a clean full-width divider between sections. One test was written first (the merged `.sesshd` rule carries `width:auto` and `display:block`); the live proof drives a real Chrome over a seeded two-session merged export and asserts each header box reaches its pane width (header `offsetWidth` against the pane `clientWidth`, 2 px tolerance) alongside the existing split, palette, badge and toggle assertions.
+
 ## [0.3.82] - 2026-11-29
 
 ### Added
