@@ -4,6 +4,12 @@ All notable changes to cc-continuity are documented here.
 
 ## [Unreleased]
 
+## [0.3.82] - 2026-11-29
+
+### Added
+
+- The merged document now honors the split view and colors every session (issue #110, follow-up to #109). Checking "Merge all sessions" while the 2-column box is on builds the merged document as two side-by-side panes that mirror the single-session split view (75% zoom, independent scrolling, the pinned page badge keeping its global sequence), so the reading layout the reader chose survives the merge. Sessions are distributed by count, the newer half to the left pane and the older half to the right, which also keeps the DESC reading order when the same two panes stack in non-split mode; lazily mounted content is observed with the pane itself as the IntersectionObserver root, so sections below a pane's fold still load (a viewport root would never intersect them), and toggling the 2-column box while merged re-lays out the merged document. Each merged session keeps a stable accent color assigned from its number modulo 4 from a 4-color palette defined in all three theme blocks (light, explicit dark and auto-dark), carried by the header's left band and a thin stripe down the session content, so at a glance the reader always knows which session they are in and the same session is recognizable by the same color everywhere. While designing this it was found that the "loading..." placeholder stayed visible above the mounted content; it is now removed when a session fills. fitPanes and the badge now follow the document that is actually shown (the original or the merged one), so unchecking restores the original panes' heights and badge wiring untouched. Six tests were written first (builder pane containers and count distribution, per-pane observer root, palette tokens in every theme block with modulo keying, placeholder removal, split-toggle rewire, active-main targeting), and the live proof drives a real Chrome with the 2-column state seeded, asserting two panes with the newest session's header on the left and the older on the right, sections filling inside their panes, the exact accent colors under both explicit light and dark themes, the badge advancing on pane scroll, the toggle rewriting the merged class list, and no leftover placeholder.
+
 ## [0.3.81] - 2026-11-29
 
 ### Added
