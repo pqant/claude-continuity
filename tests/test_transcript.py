@@ -1125,3 +1125,18 @@ def test_merge_session_header_prominent_divider():
     # the page badge must stay above the sticky header
     i = css.index(".pagebadge{")
     assert "z-index:6" in css[i:css.index("}", i)]
+
+def test_sidecar_carries_galleries_for_merged_chips(tmp_path):
+    # merged chips open galleries by id; the sidecar must carry its own
+    # .lbg galleries (issue #113: it carried only sections, so a click in
+    # a merged session resolved to the hidden original export's gallery
+    # and opened a foreign session's image)
+    p = tmp_path / "s.jsonl"
+    rec = {"type": "user", "timestamp": "2026-11-20T10:00:00.000Z",
+           "message": {"content": [{"type": "text", "text": "[Image: source: /x/1.png]"}, _img()]}}
+    p.write_text(json.dumps(rec) + "\n", encoding="utf-8")
+    dest = tmp_path / "proj" / "sessions" / "007" / "checkpoint"
+    stem = transcript.export_session(p, dest, {"name": "g", "nnn": 7})
+    side = (dest / f"{stem}.content.js").read_text(encoding="utf-8")
+    assert 'class="lbg"' in side
+    assert 'data-g="lb-' in side
