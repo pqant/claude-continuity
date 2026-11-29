@@ -343,7 +343,7 @@ main.split .panewrap{flex:1 1 50%;min-width:0;position:relative;display:flex}
 main.split .panewrap .pane{flex:1 1 auto;min-width:0;overflow-y:auto}
 .pagebadge{position:absolute;top:8px;right:12px;pointer-events:none;opacity:0;transition:opacity .4s ease;background:var(--hdr);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:3px 12px;font-size:20px;font-weight:700;box-shadow:0 1px 4px rgba(0,0,0,.18)}
 main:not(.split) .pagebadge{display:none}
-main.merge .sesshd{margin:30px 0 8px;padding:8px 12px;border-left:4px solid #7a7a7a;background:rgba(128,128,128,.14);font-size:1.05em}
+main.merge .sesshd{margin:30px 0 8px;padding:8px 12px;border-left:4px solid #7a7a7a;background:rgba(128,128,128,.14);font-size:1.05em;width:auto;display:block}
 main.merge section.c0 .sesshd{border-left-color:var(--acc0)}
 main.merge section.c1 .sesshd{border-left-color:var(--acc1)}
 main.merge section.c2 .sesshd{border-left-color:var(--acc2)}
