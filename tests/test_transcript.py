@@ -1138,5 +1138,7 @@ def test_sidecar_carries_galleries_for_merged_chips(tmp_path):
     dest = tmp_path / "proj" / "sessions" / "007" / "checkpoint"
     stem = transcript.export_session(p, dest, {"name": "g", "nnn": 7})
     side = (dest / f"{stem}.content.js").read_text(encoding="utf-8")
-    assert 'class="lbg"' in side
-    assert 'data-g="lb-' in side
+    body = side.split(", ", 1)[1]
+    html = json.loads(body[:body.rindex(")")])
+    assert 'class="lbg"' in html
+    assert 'data-g="lb-' in html
