@@ -1036,3 +1036,44 @@ def test_export_sidecar_nnn_falls_back_to_dir(tmp_path):
     stem = transcript.export_session(_fixture(tmp_path), dest, m)
     side = (dest / f"{stem}.content.js").read_text(encoding="utf-8")
     assert side.startswith("window.__ccMergePut(12,")
+
+# --- issue #110: merged split view + per-session accent colors --------------
+
+
+def test_merge_split_pane_containers():
+    # checking merge while the 2-column box is on must yield the same
+    # two-pane structure as the single-session split view
+    js = transcript._MERGE_JS
+    assert "panewrap" in js            # builder mirrors the split structure
+    assert "Math.ceil(" in js          # count distribution, newer half left
+
+
+def test_merge_split_observer_rooted_in_pane():
+    # lazy mount needs the pane itself as root, viewport root would never
+    # intersect content below the pane fold
+    assert "root:" in transcript._MERGE_JS
+
+
+def test_merge_session_palette_theme_blocks():
+    js, css = transcript._MERGE_JS, transcript._CSS
+    assert "%4" in js                  # stable color per session number
+    for tok in ("--acc0", "--acc1", "--acc2", "--acc3"):
+        assert css.count(tok) >= 3     # light + explicit dark + auto-dark
+    assert ".ccin" in css              # left stripe on session content
+
+
+def test_merge_placeholder_removed_on_fill():
+    # the "loading..." placeholder must not survive the mounted content
+    js = transcript._MERGE_JS
+    assert ".ccph" in js and ".remove()" in js
+
+
+def test_merge_split_toggle_rewires_merged_doc():
+    # toggling the 2-column box while merged re-lays out the merged doc
+    assert "mgMain.classList.toggle('split'" in transcript._MERGE_JS
+
+
+def test_split_fit_targets_active_main():
+    # heights and the badge sequence must follow whichever document is
+    # actually shown (original or merged)
+    assert "main.merge" in transcript._JS
