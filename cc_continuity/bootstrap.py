@@ -283,12 +283,36 @@ def _pane_record_dead(rec: dict, *, runner=subprocess.run) -> bool:
     return pane not in names
 
 
+def _record_ghost(key: str, rec: dict) -> bool:
+    """Issue #108 (connector-296 live): the ghost invariant. A record that
+    never had a conversation (no ``user_prompt`` ledger entry - the check
+    the CLI repair ghost-off already uses) and whose own sid reports no
+    liveness (statusline metric absent/stale - the probe
+    ``try_reuse_stalled`` already trusts) is a ghost: reusable at its own
+    index regardless of its pane. The pane probe is structurally blind for
+    this class - the abandoned-startup orphan records the very pane its
+    replacement later attaches to, so at claim time that pane is alive by
+    construction and every checklist of indirect signs (state, ``off``,
+    pane) leaks a new orphan class. A live session keeps reporting its
+    metric, so it can never be hijacked through here."""
+    sid = rec.get("session_id")
+    metric = (statusline.read_metric(sid)
+              if isinstance(sid, str) and sid else None)
+    if not statusline.is_stale(metric):
+        return False
+    entries = ledger.read(paths.session_dir(key, int(rec["nnn"])))
+    return not any(e.get("type") == "user_prompt" for e in entries)
+
+
 def _find_dead_successor(pref: dict, key: str, old_name: str) -> dict | None:
     """Issue #98 (the gap v0.3.65 left open): this predecessor's ACTIVE
     successor (``predecessor == old_name``, ``successor`` unset, older than
     ``REUSE_MIN_AGE_S``) whose recorded pane is DEAD - the attached-then-
     killed successor that ``_find_reusable_successor`` must skip because a
-    live session is ACTIVE. Adoption honors the no-index-jumping rule."""
+    live session is ACTIVE. Issue #108 adds the ghost branch: a silent
+    never-talked record (``_record_ghost``) is adoptable even when its pane
+    is alive, because the claimant shares that pane. Adoption honors the
+    no-index-jumping rule either way."""
     for s in reversed(pref.get("sessions") or []):
         try:
             rec = state.load_state(key, int(s["nnn"]))
@@ -304,7 +328,7 @@ def _find_dead_successor(pref: dict, key: str, old_name: str) -> dict | None:
             continue
         if (datetime.now(timezone.utc) - created).total_seconds() < REUSE_MIN_AGE_S:
             continue
-        if _pane_record_dead(rec):
+        if _pane_record_dead(rec) or _record_ghost(key, rec):
             return rec
     return None
 
