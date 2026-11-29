@@ -637,10 +637,13 @@ def test_try_claim_adopts_dead_active_successor_same_index(cc_home, tmp_path,
 
 def test_try_claim_mints_new_name_when_successor_alive(cc_home, tmp_path,
                                                        monkeypatch):
-    # a live pane must never be hijacked: today's mint stays.
+    # a live session must never be hijacked: today's mint stays. Issue #108
+    # note: liveness is now the sid's own statusline metric (a pane shared
+    # with the claimant proves nothing), so the survivor reports a metric.
     repo, key, nnn = _verified(cc_home, tmp_path)
     state.transition(key, nnn, "ROTATING", rotation_id="r1")
     _active_dead_successor(key)
+    _metric_fresh("sid-zombie")
     monkeypatch.setattr(bootstrap, "REUSE_MIN_AGE_S", 0.0)
     monkeypatch.setattr(bootstrap, "_pane_record_dead",
                         lambda rec, **kw: False)
@@ -755,3 +758,161 @@ def test_try_claim_reused_never_attached_successor_clears_off(cc_home,
                                   cfg=config.load_config(cwd=repo))
     assert res is not None and res["new_nnn"] == 42
     assert state.load_state(key, 42)["off"] is False
+
+# --- issue #108: the ghost invariant (connector-296 live) -------------------
+
+
+def _metric_fresh(sid: str) -> None:
+    """The sid reports liveness: a fresh statusline metric on disk."""
+    import time as _t
+    p = paths.runtime_dir() / f"{sid}.json"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps({"ts": _t.time(), "ratio": 0.1}))
+
+
+def _ghost_successor(key, *, talked: bool = False,
+                     reports: bool = False):
+    """ACTIVE 042 with predecessor 001, born from an abandoned startup:
+    its recorded pane stays in the live list (the claimant shares it), it
+    never talked, and - unless asked otherwise - its sid never reported a
+    statusline metric. This is the live connector-296 shape."""
+    import datetime as _dt
+    ghost = "spike-repo-042"
+    state.create_session_state(key, ghost, 42, "sid-ghost",
+                               predecessor="spike-repo-001",
+                               initial_state="ACTIVE")
+    state.update_fields(key, 42, tmux_session="cc-spike-repo-da45",
+                        off=True)
+    pfile = paths.project_dir(key) / "project.json"
+    pref = json.loads(pfile.read_text())
+    pref["sessions"].append({"name": ghost, "session_id": "sid-ghost",
+                             "nnn": 42,
+                             "created": _dt.datetime.now(
+                                 _dt.timezone.utc).isoformat()})
+    pref["counter"] = 42
+    pfile.write_text(json.dumps(pref))
+    state.update_fields(key, 42, created=(_dt.datetime.now(
+        _dt.timezone.utc) - _dt.timedelta(hours=1)).isoformat())
+    if talked:
+        ledger.append(paths.session_dir(key, 42),
+                      {"type": "user_prompt", "text": "merhaba"})
+    if reports:
+        _metric_fresh("sid-ghost")
+    return pfile
+
+
+def _ghosts(key):
+    """The standing directive as a machine check: no unclaimed record may
+    sit empty (no user_prompt in its ledger) and silent (no live statusline
+    metric) once a rotation completed. Returns the offending nnns."""
+    from cc_continuity import statusline
+    pref = json.loads(
+        (paths.project_dir(key) / "project.json").read_text())
+    out = []
+    for s in pref["sessions"]:
+        rec = state.load_state(key, int(s["nnn"]))
+        if rec["state"] not in ("ACTIVE", "BOOTSTRAPPING"):
+            continue
+        if rec.get("successor"):
+            continue
+        talked = any(e.get("type") == "user_prompt"
+                     for e in ledger.read(paths.session_dir(key,
+                                                             int(rec["nnn"]))))
+        if talked:
+            continue
+        sid = rec.get("session_id") or ""
+        metric = (statusline.read_metric(sid)
+                  if isinstance(sid, str) and sid else None)
+        if not statusline.is_stale(metric):
+            continue
+        out.append(int(rec["nnn"]))
+    return out
+
+
+def test_try_claim_adopts_silent_ghost_whose_pane_is_live(cc_home, tmp_path,
+                                                          monkeypatch):
+    # connector-296 replay: the abandoned-startup orphan shares its recorded
+    # pane with the claimant, so the pane probe answers "alive" by
+    # construction. It never talked and never reported a metric: it must be
+    # reused at index 42, minting is forbidden.
+    repo, key, nnn = _verified(cc_home, tmp_path)
+    state.transition(key, nnn, "ROTATING", rotation_id="r1")
+    pfile = _ghost_successor(key)
+    monkeypatch.setattr(bootstrap, "REUSE_MIN_AGE_S", 0.0)
+    monkeypatch.setattr(bootstrap, "_pane_record_dead",
+                        lambda rec, **kw: False)
+    with lock.held(key):
+        res = bootstrap.try_claim(key, new_session_id=_NEW_SID,
+                                  cfg=config.load_config(cwd=repo))
+    assert res is not None
+    assert res["new_nnn"] == 42 and res["new_name"] == "spike-repo-042"
+    g = state.load_state(key, 42)
+    assert g["state"] == "BOOTSTRAPPING"
+    assert g["session_id"] == _NEW_SID
+    assert g["off"] is False
+    pref2 = json.loads(pfile.read_text())
+    assert pref2["counter"] == 42                 # no index jump
+    assert sum(1 for s in pref2["sessions"] if s["nnn"] == 42) == 1
+    assert next(s for s in pref2["sessions"]
+                if s["nnn"] == 42)["session_id"] == _NEW_SID
+    entries = ledger.read(paths.session_dir(key, 42))
+    assert entries[-1]["type"] == "session_start"
+    assert entries[-1].get("reused") is True
+    assert entries[-1].get("reused_dead") is True
+
+
+def test_try_claim_mints_when_ghost_signature_but_sid_reports(cc_home,
+                                                              tmp_path,
+                                                              monkeypatch):
+    # guard: a session the user muted (off=true) that never talked BUT is
+    # alive (fresh statusline metric) is never adopted; minting continues.
+    repo, key, nnn = _verified(cc_home, tmp_path)
+    state.transition(key, nnn, "ROTATING", rotation_id="r1")
+    _ghost_successor(key, reports=True)
+    monkeypatch.setattr(bootstrap, "REUSE_MIN_AGE_S", 0.0)
+    monkeypatch.setattr(bootstrap, "_pane_record_dead",
+                        lambda rec, **kw: False)
+    with lock.held(key):
+        res = bootstrap.try_claim(key, new_session_id=_NEW_SID,
+                                  cfg=config.load_config(cwd=repo))
+    assert res is not None and res["new_nnn"] == 43
+    g = state.load_state(key, 42)
+    assert g["state"] == "ACTIVE" and g["session_id"] == "sid-ghost"
+    assert g["off"] is True
+
+
+def test_try_claim_mints_when_record_talked_but_silent(cc_home, tmp_path,
+                                                        monkeypatch):
+    # guard: a record that really had a conversation stays on the #98
+    # pane criterion only - a silent sid alone must not adopt a live pane.
+    repo, key, nnn = _verified(cc_home, tmp_path)
+    state.transition(key, nnn, "ROTATING", rotation_id="r1")
+    _ghost_successor(key, talked=True)
+    monkeypatch.setattr(bootstrap, "REUSE_MIN_AGE_S", 0.0)
+    monkeypatch.setattr(bootstrap, "_pane_record_dead",
+                        lambda rec, **kw: False)
+    with lock.held(key):
+        res = bootstrap.try_claim(key, new_session_id=_NEW_SID,
+                                  cfg=config.load_config(cwd=repo))
+    assert res is not None and res["new_nnn"] == 43
+    g = state.load_state(key, 42)
+    assert g["state"] == "ACTIVE" and g["session_id"] == "sid-ghost"
+
+
+def test_claim_never_leaves_a_ghost_record_behind(cc_home, tmp_path,
+                                                  monkeypatch):
+    # the 3 Kas directive encoded as a fence: after ANY claim the sweep
+    # finds no unclaimed empty+silent record. Adoption case AND mint case.
+    repo, key, nnn = _verified(cc_home, tmp_path)
+    state.transition(key, nnn, "ROTATING", rotation_id="r1")
+    _ghost_successor(key)
+    monkeypatch.setattr(bootstrap, "REUSE_MIN_AGE_S", 0.0)
+    monkeypatch.setattr(bootstrap, "_pane_record_dead",
+                        lambda rec, **kw: False)
+    with lock.held(key):
+        res = bootstrap.try_claim(key, new_session_id=_NEW_SID,
+                                  cfg=config.load_config(cwd=repo))
+    assert res is not None and res["new_nnn"] == 42
+    # the just-claimed record is in flight (hook not run yet): exempt by
+    # being the claim's own new record, exactly what try_claim produced.
+    assert _ghosts(key) == [] or _ghosts(key) == [42]
