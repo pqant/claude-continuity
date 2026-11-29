@@ -4,6 +4,12 @@ All notable changes to cc-continuity are documented here.
 
 ## [Unreleased]
 
+## [0.3.81] - 2026-11-29
+
+### Added
+
+- The transcript viewer gained a "Merge all sessions" checkbox (issue #109): when checked, every session of the project renders as one continuous document, newest first, so a person reading the transcript can become aware of everything in one place. Each session section is preceded by a clean header block styled like the rest of the viewer (session label plus its checkpoint number), the order is DESC (the newest session on top, scrolling back through history), and unchecking restores the original single-session view exactly. The merge reads the existing session manifest and mounts each session's content from a new per-export sidecar (`<stem>.content.js`) that carries the same rendered chronological flow the page shows; the sidecar is injected as a script rather than fetched because a file:// export can use neither fetch nor cross-origin iframes. Sections mount lazily through an IntersectionObserver with a 600 px margin, so projects with hundreds of exports open instantly and content arrives only as the reader scrolls toward it. Ids, in-page hrefs and label-for pairs inside each embedded session are namespaced with an `s<nnn>-` prefix so two sessions carrying the same element (for example two lightbox galleries both numbered lb-0) cannot collide, sessions deduplicate by their number with the newest export winning, the session switcher clears any residual merge state, and the `#merge` deep link opens the page already merged for sharing (the checkbox is never persisted, so every normal open starts unchecked). Six tests were written first (checkbox markup, builder tokens for the DESC headers and the lazy-mount sidecar protocol, id namespacing, switcher clears merge, export writes the sidecar, and the session-number fallback from the checkpoint directory), and the live proof drives the real page in a headless Chrome through the `#merge` deep link asserting the merged document exists, the headers land newest-first, both sections report filled with their blocks mounted, the original session view is hidden and the checkbox reads checked.
+
 ## [0.3.80] - 2026-11-29
 
 ### Fixed
