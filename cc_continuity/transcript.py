@@ -395,7 +395,7 @@ mark{background:var(--mark);color:inherit;border-radius:2px;padding:0 1px}
 _JS = r"""
 const esc=s=>s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
 let timer;const q=document.getElementById('q'),f=document.getElementById('f'),
-st=document.getElementById('stats'),blocks=[...document.querySelectorAll('.block')];
+st=document.getElementById('stats');
 function unmark(b){b.querySelectorAll('mark').forEach(m=>m.replaceWith(...m.childNodes));b.normalize();}
 function markBlock(b,re){let hits=0;const w=document.createTreeWalker(b,NodeFilter.SHOW_TEXT),nodes=[];
 while(w.nextNode())nodes.push(w.currentNode);for(const t of nodes){const v=t.nodeValue;if(!v)continue;
@@ -404,6 +404,9 @@ frag.append(v.slice(last,m.index));const mk=document.createElement('mark');mk.te
 frag.append(mk);last=m.index+m[0].length;hits++;}if(frag){frag.append(v.slice(last));t.replaceWith(frag);}}
 return hits;}
 function run(){const word=q.value.trim(),filter=f.checked;let tot=0,shown=0;
+var am=activeMain();
+if(word.length>=2&&am.classList.contains('merge'))am.querySelectorAll('.ccph:not([data-load])').forEach(ccPh);
+const blocks=[].slice.call(am.querySelectorAll('.block'));
 for(const b of blocks){unmark(b);b.classList.remove('hidden');
 if(word.length<2)continue;
 const re=new RegExp(esc(word),'gi');const h=markBlock(b,re);tot+=h;
@@ -776,7 +779,7 @@ function ccMergeClear(){if(mgMain){mgMain.remove();mgMain=null;}var mnp=document
 function ccPaneObserver(pn){if(!pn._co){pn._co=new IntersectionObserver(function(es){es.forEach(function(e){if(e.isIntersecting){pn._co.unobserve(e.target);ccPh(e.target);}});},{root:pn,rootMargin:'600px'});}return pn._co;}
 function ccPh(ph){if(ph.getAttribute('data-load'))return;ph.setAttribute('data-load','1');var s=document.createElement('script');s.src=ph.getAttribute('data-src');s.onerror=function(){ph.textContent='(content not exported for merge - re-export after upgrade)';};document.head.appendChild(s);}
 var ccIo=new IntersectionObserver(function(es){es.forEach(function(e){if(e.isIntersecting){ccIo.unobserve(e.target);ccPh(e.target);}});},{rootMargin:'600px'});
-window.__ccMergePut=function(nnn,html){var sec=document.getElementById('ms'+nnn);if(!sec||sec.getAttribute('data-filled'))return;var t=document.createElement('template');t.innerHTML=html;var b=t.content,pre='s'+nnn+'-';b.querySelectorAll('[id]').forEach(function(el){el.id=pre+el.id;});b.querySelectorAll('[href]').forEach(function(el){var h=el.getAttribute('href')||'';if(h.length>1&&h.charAt(0)==='#')el.setAttribute('href','#'+pre+h.slice(1));});b.querySelectorAll('label[for]').forEach(function(el){el.setAttribute('for',pre+el.getAttribute('for'));});b.querySelectorAll('[data-g]').forEach(function(el){el.setAttribute('data-g',pre+el.getAttribute('data-g'));});var d=document.createElement('div');d.className='ccin';d.appendChild(b);sec.appendChild(d);var p=sec.querySelector('.ccph');if(p)p.remove();sec.setAttribute('data-filled','1');};
+window.__ccMergePut=function(nnn,html){var sec=document.getElementById('ms'+nnn);if(!sec||sec.getAttribute('data-filled'))return;var t=document.createElement('template');t.innerHTML=html;var b=t.content,pre='s'+nnn+'-';b.querySelectorAll('[id]').forEach(function(el){el.id=pre+el.id;});b.querySelectorAll('[href]').forEach(function(el){var h=el.getAttribute('href')||'';if(h.length>1&&h.charAt(0)==='#')el.setAttribute('href','#'+pre+h.slice(1));});b.querySelectorAll('label[for]').forEach(function(el){el.setAttribute('for',pre+el.getAttribute('for'));});b.querySelectorAll('[data-g]').forEach(function(el){el.setAttribute('data-g',pre+el.getAttribute('data-g'));});var d=document.createElement('div');d.className='ccin';d.appendChild(b);sec.appendChild(d);var p=sec.querySelector('.ccph');if(p)p.remove();sec.setAttribute('data-filled','1');if(q&&q.value.trim().length>=2){clearTimeout(timer);timer=setTimeout(run,250);}};
 var sws=document.getElementById('s');if(sws){sws.addEventListener('change',function(){try{localStorage.removeItem('mg');}catch(e){}});}
 if(mg){mg.onchange=function(){if(mg.checked)ccMergeBuild();else ccMergeClear();};if(mg.checked){ccMergeBuild();}}
 if(sp){var sp0=sp.onchange;sp.onchange=function(){if(sp0)sp0();if(mgMain){mgMain.classList.toggle('split',sp.checked);fitPanes();}};}
