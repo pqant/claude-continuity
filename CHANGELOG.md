@@ -2,6 +2,16 @@
 
 All notable changes to cc-continuity are documented here.
 
+## [0.3.88] - 2026-11-30
+
+### Fixed
+
+- Split merged view session headers now hand off completely flush (issue #118 follow-up). The shared block spacing (`.block` `margin:10px 0`) and the remaining 8 px header bottom margin still exposed a roughly 10 px sliver (previous block tail plus gap) above the incoming sticky header at each session boundary. The split rule now zeroes every header margin (`margin:0`) and drops the last content block's bottom margin (`main.merge.split .ccin>.block:last-of-type{margin-bottom:0}`, last-of-type because gallery divs are later siblings inside the section content); boundary separation is carried by the accent top border and the opaque header background. The merge sidecar `ccStickyFix` bootstrap injects both rules, so pages exported before the fix are repaired without re-exporting their HTML.
+
+### Added
+
+- Merged session headers are redesigned per the approved variant A (issue #119): a neutral theme-token surface (title `--fg` on `--bg`) that stays consistent across light, dark and auto themes, with accent colour identity-only in the thick top border and the left band, a 2 px reading gap below the header in the non-split flow (the split flush handoff from issue #118 stays 0), a click-to-collapse chevron with `aria-expanded` that hides and shows the session content (no persistence, every session starts expanded), and a muted `N block` badge filled when the session's sidecar mounts. The live probe drives a real Chrome over a real multi-session merged fixture asserting initial all-expanded state, chevron visibility toggle, aria-expanded flips and badge text.
+
 ## [0.3.87] - 2026-11-30
 
 ### Fixed
