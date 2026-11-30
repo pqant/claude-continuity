@@ -2,6 +2,12 @@
 
 All notable changes to cc-continuity are documented here.
 
+## [0.3.87] - 2026-11-30
+
+### Fixed
+
+- Session boundaries in the split merged view no longer flash a half-clipped line of text above the incoming session header (issue #118). `main.merge.split .sesshd` was sticky but kept the shared `margin:30px 0 8px`, and a sticky element is confined to its own section: each header arrived 30 px late while scrolling toward `top:0`, so the trailing block of the previous section stayed painted at the top of the pane (measured 25 to 31 px window). The split rule now zeroes the top margin (`margin:0 0 8px`) for a flush stack (the iOS contacts header handoff pattern), and the visual separation at each boundary is carried by the header's accent top border plus its opaque tint background. The non-split merged view keeps the roomy 30 px spacing because nothing is sticky there. Pages exported before this fix keep their old inline CSS, so the merge sidecar now also injects the same override late as a `ccStickyFix` style element (after the `__ccMergePut` call, idempotent via its element id), repairing existing pages without re-exporting their HTML. Two unit tests were written first (the flush-stack CSS rule and the sidecar bootstrap tokens), and the live proof drives a real Chrome over a real two-session split fixture, scanning every scroll step and asserting the pane-top point always lands on a session header while no header floats in the arrival window.
+
 ## [0.3.86] - 2026-11-30
 
 ### Fixed
