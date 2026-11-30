@@ -2,7 +2,13 @@
 
 All notable changes to cc-continuity are documented here.
 
-## [Unreleased]
+## [0.3.85] - 2026-11-30
+
+### Fixed
+
+- The blink poller and the progress-pane animator no longer exhaust WindowServer's Mach port space (issue #115, live incident 2026-11-29). Since the Dock bounce re-fire (#61) and the frontmost-app gate on the tty probe (#62), every ~1 s tick launched one to two `osascript` processes per poller; each launch registers with WindowServer as an application and leaves a port behind, so after roughly 40 h of uptime the kernel killed WindowServer with exit reason namespace 30 (`OS_REASON_PORT_SPACE`, code `0xc40000000004aaaa`, no crash report) and loginwindow logged the user out on the spot. This looked like a nightly reboot: it hit on 2026-11-18, -21, -24, -26, -28 and -29, and WindowServer's uptime at the last death (157,277 s at ~2 launches/s ≈ 314k launches) matches the exhaustion point. Both probes now run behind a shared adaptive cache: the TTL is 1 s while the answer is changing and grows to 30 s while it stays the same (unchanged seconds / 20, clamped), so an unattended machine costs about two launches a minute instead of about two a second, and the tty probe reuses the cached frontmost-app answer instead of launching its own. `AppBounce` skips the probe entirely while no blinker has an armed bounce, and restarts its edge state unobserved so a later arm never fires blind. Four tests were written: cache hit inside the minimum TTL, backoff during a simulated idle hour with a return to the 1 s cadence on change, a single app probe shared by the tty probe, and no probe while nothing is armed.
+
+- The Search box stopped working in the merged view the moment the merged view became the default (issue #116). The viewer script cached `blocks=[...document.querySelectorAll('.block')]` at page load, but the merged document is built after load and its sections are lazy-mounted from `.content.js` sidecars, so the cache never contained a single merged block and every mark landed in the hidden original export (`display:none`): the stats line counted matches while the reader saw no highlights. The search run now resolves its target at call time with `activeMain()` and queries `.block` nodes per run; when a query of two or more characters is active in merged mode it first mounts every pending placeholder (so "marks all matches" covers content not yet scrolled into view), and each completed mount schedules a debounced re-mark so sections mounted by scrolling get marked as well. Three tests were written first (no load-time cache feeding the run, mount-all before marking, re-mark hook after mount), and the live proof drives a real Chrome over a freshly exported two-session fixture asserting marks and their visibility inside `main.merge`, the stats line and the unmerged fallback.
 
 ## [0.3.84] - 2026-11-29
 
