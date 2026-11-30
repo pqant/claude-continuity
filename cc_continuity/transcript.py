@@ -354,7 +354,7 @@ main.merge section.c0 .sesshd{border-left-color:var(--acc0);background:var(--acc
 main.merge section.c1 .sesshd{border-left-color:var(--acc1);background:var(--accbg1);color:var(--acc1);border-top:3px solid var(--acc1)}
 main.merge section.c2 .sesshd{border-left-color:var(--acc2);background:var(--accbg2);color:var(--acc2);border-top:3px solid var(--acc2)}
 main.merge section.c3 .sesshd{border-left-color:var(--acc3);background:var(--accbg3);color:var(--acc3);border-top:3px solid var(--acc3)}
-main.merge.split .sesshd{position:sticky;top:0;z-index:5}main.merge .ccin{border-left:3px solid transparent;padding-left:10px;margin-left:2px}
+main.merge.split .sesshd{position:sticky;top:0;z-index:5;margin:0 0 8px}main.merge .ccin{border-left:3px solid transparent;padding-left:10px;margin-left:2px}
 main.merge section.c0 .ccin{border-left-color:var(--acc0)}
 main.merge section.c1 .ccin{border-left-color:var(--acc1)}
 main.merge section.c2 .ccin{border-left-color:var(--acc2)}
@@ -1040,6 +1040,12 @@ def export_session(jsonl_path: Path, dest_dir: Path, meta: dict,
         # sessions" checkbox (window.__ccMergePut). Stem-prefixed like the
         # pair so the staging mover carries it with the checkpoint.
         # Best-effort: a missing sidecar shows a note in the merged view.
+        # Issue #118: the sidecar also carries the split flush-stack override
+        # as a late style injection (after the __ccMergePut call, so the
+        # startswith contract holds; idempotent via the element id). Pages
+        # exported before the fix keep their old inline CSS, and the sticky
+        # header's 30px margin-top let the previous section's tail block
+        # float above a not-yet-pinned header.
         try:
             secs, _w, galleries, _c = _render_blocks(blocks)
             try:
@@ -1050,7 +1056,12 @@ def export_session(jsonl_path: Path, dest_dir: Path, meta: dict,
             atomic.write_bytes_fsync(
                 dest_dir / f"{stem}.content.js",
                 ("window.__ccMergePut(" + str(nnn_i) + ", "
-                 + json.dumps("".join(secs) + "".join(galleries)) + ");\n").encode("utf-8"))
+                 + json.dumps("".join(secs) + "".join(galleries)) + ");\n"
+                 + "var s=document.createElement('style');"
+                 "s.id='ccStickyFix';"
+                 "if(!document.getElementById('ccStickyFix')){"
+                 "s.textContent='main.merge.split .sesshd{margin:0 0 8px}';"
+                 "document.head.appendChild(s);}\n").encode("utf-8"))
         except Exception:
             debug_log(f"sidecar skipped: {stem}.content.js")
         # Issue #16: refresh the per-project manifest the switcher reads.

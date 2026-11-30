@@ -1207,6 +1207,8 @@ def test_sidecar_carries_galleries_for_merged_chips(tmp_path):
     stem = transcript.export_session(p, dest, {"name": "g", "nnn": 7})
     side = (dest / f"{stem}.content.js").read_text(encoding="utf-8")
     body = side.split(", ", 1)[1]
-    html = json.loads(body[:body.rindex(")")])
+    # cut at the end of the __ccMergePut call: the issue #118 sticky-fix
+    # bootstrap follows it and contains its own closing parens
+    html = json.loads(body[:body.index(");\n")])
     assert 'class="lbg"' in html
     assert 'data-g="lb-' in html
