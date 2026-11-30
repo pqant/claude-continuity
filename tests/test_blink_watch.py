@@ -657,6 +657,16 @@ _REAL_FRONTMOST_TTY = blink_watch._default_frontmost_tty
 # against a faked subprocess.run (the poller-level seam pinning stays).
 
 
+@pytest.fixture(autouse=True)
+def _fresh_probe_cache():
+    # issue #115 (WindowServer port leak): the real probes are cached per
+    # process; every test starts from an empty cache so the fakes are
+    # actually consulted.
+    blink_watch._reset_probes()
+    yield
+    blink_watch._reset_probes()
+
+
 def _fake_osascript(monkeypatch, *, app_out=None, app_fail=False,
                     tty_out=None):
     def run(argv, **kw):
@@ -813,3 +823,73 @@ def test_watch_reply_rearm_cycles_until_answer(cc_home, tmp_path):
     assert blink.MARKER_REPLY in texts[17]       # re-arm 2 (t=22)
     types = [e["type"] for e in ledger.read(sd)]
     assert types.count("reply_read") == 2
+
+
+# -------------------------------------------- issue #115: probe rate limit
+#
+# Every osascript launch leaks a WindowServer mach port; ~1-3 launches a
+# second exhausted WindowServer's port space after ~40 h and the kernel
+# killed it (OS_REASON_PORT_SPACE), logging the user out nightly.
+
+
+def test_adaptive_probe_caches_within_min_ttl():
+    calls = []
+    clock = [100.0]
+    probe = blink_watch._AdaptiveProbe(lambda: calls.append(1) or "iTerm2",
+                                       clock=lambda: clock[0])
+    assert probe() == "iTerm2"
+    clock[0] += 0.5
+    assert probe() == "iTerm2"
+    assert len(calls) == 1
+
+
+def test_adaptive_probe_backs_off_while_stable_and_resets_on_change():
+    values = ["Vivaldi"]
+    calls = []
+    clock = [0.0]
+
+    def fn():
+        calls.append(clock[0])
+        return values[0]
+
+    probe = blink_watch._AdaptiveProbe(fn, clock=lambda: clock[0])
+    for _ in range(3600):          # one simulated idle hour, 1 s ticks
+        probe()
+        clock[0] += 1.0
+    # an unchanged answer for an hour costs a few hundred launches at
+    # most, not 3600 (one per tick).
+    assert len(calls) < 300
+    values[0] = "iTerm2"
+    clock[0] += blink_watch._PROBE_TTL_MAX
+    assert probe() == "iTerm2"
+    n = len(calls)
+    clock[0] += 1.0
+    probe()
+    assert len(calls) == n + 1     # changed answer: back to 1 s cadence
+
+
+def test_frontmost_tty_shares_the_app_probe(monkeypatch):
+    seen = []
+
+    def run(argv, **kw):
+        seen.append(" ".join(argv))
+        if "frontmost is true" in seen[-1]:
+            return subprocess.CompletedProcess(argv, 0, "iTerm2\n", "")
+        return subprocess.CompletedProcess(argv, 0, "/dev/ttys002\n", "")
+    monkeypatch.setattr(blink_watch.subprocess, "run", run)
+    blink_watch._default_frontmost_app()
+    _REAL_FRONTMOST_TTY()
+    assert sum("frontmost is true" in c for c in seen) == 1
+
+
+def test_app_bounce_skips_probe_when_nothing_is_armed():
+    class B:
+        _attention_armed = False
+
+        def rearm_attention(self):
+            raise AssertionError("must not fire")
+    probes = []
+    bounce = blink.AppBounce([B()], frontmost_app=lambda: probes.append(1))
+    for t in range(10):
+        bounce.tick(float(t))
+    assert probes == []

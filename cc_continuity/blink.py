@@ -578,6 +578,13 @@ class AppBounce:
         probe = self._frontmost_app
         if probe is None:
             return
+        # issue #115: no armed bounce, nothing to re-fire - skip the probe
+        # (every osascript launch leaks a WindowServer port). The edge
+        # state restarts unobserved so a later arm never fires blind.
+        if not any(getattr(b, "_attention_armed", True)
+                   for b in self._blinkers):
+            self._was_bg = None
+            return
         try:
             app = probe()
         except Exception:

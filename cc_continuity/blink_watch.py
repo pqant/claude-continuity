@@ -83,6 +83,78 @@ def _default_client_ttys(window_id: str, _runner, bin_) -> set:
     return set(blink.list_client_ttys(_runner, bin_, window_id))
 
 
+# WindowServer mach-port leak (issue #115, live incident 2026-11-29):
+# every osascript process registers with WindowServer as an application
+# and each registration leaks a port in WindowServer's port space. The
+# per-tick probes (frontmost app every tick since #61/#62, ~1-3 osascript
+# per second per poller) exhausted that space after ~40 h of uptime and
+# the kernel killed WindowServer (exit reason namespace 30 =
+# OS_REASON_PORT_SPACE), which logs the user out on the spot - every
+# night since 2026-11-13. The probes below are therefore cached with an
+# adaptive TTL: 1 s while the answer is moving, backing off to
+# _PROBE_TTL_MAX while it stays unchanged (an idle, unattended machine
+# then costs ~2 osascript launches a minute instead of ~2 a second).
+
+_PROBE_TTL_MIN = 1.0
+_PROBE_TTL_MAX = 30.0
+_PROBE_BACKOFF_DIV = 20.0   # ttl = unchanged_seconds / 20, clamped
+
+
+class _AdaptiveProbe:
+    """Cache one probe result with a TTL that grows while it is stable."""
+
+    def __init__(self, fn, clock=time.monotonic):
+        self._fn = fn
+        self._clock = clock
+        self._value = None
+        self._have = False
+        self._at = 0.0          # when the cached value was fetched
+        self._since = 0.0       # when the value last CHANGED
+
+    def ttl(self, now: float) -> float:
+        stable = max(0.0, now - self._since)
+        return min(_PROBE_TTL_MAX,
+                   max(_PROBE_TTL_MIN, stable / _PROBE_BACKOFF_DIV))
+
+    def __call__(self):
+        now = self._clock()
+        if self._have and now - self._at < self.ttl(now):
+            return self._value
+        value = self._fn()
+        if not self._have or value != self._value:
+            self._since = now
+        self._value = value
+        self._have = True
+        self._at = now
+        return value
+
+
+def _osascript(script: str):
+    try:
+        r = subprocess.run(["osascript", "-e", script],
+                           capture_output=True, text=True, timeout=2.0)
+        if r.returncode == 0 and r.stdout.strip():
+            return r.stdout.strip()
+    except Exception:
+        pass
+    return None
+
+
+_app_probe = _AdaptiveProbe(lambda: _osascript(
+    'tell application "System Events" to name of first '
+    'application process whose frontmost is true'))
+_tty_probe = _AdaptiveProbe(lambda: _osascript(
+    'tell application "iTerm2" to get tty of current session '
+    'of current window'))
+
+
+def _reset_probes() -> None:
+    """Drop the cached probe results (tests; never needed at runtime)."""
+    global _app_probe, _tty_probe
+    _app_probe = _AdaptiveProbe(_app_probe._fn)
+    _tty_probe = _AdaptiveProbe(_tty_probe._fn)
+
+
 def _default_frontmost_tty():
     """iTerm2's frontmost session tty (AppleScript); None off-iTerm2.
 
@@ -98,21 +170,15 @@ def _default_frontmost_tty():
     the user sat in another app. Gate on the frontmost app first (the
     issue #61 probe): any other app means no tty. An unreadable app name
     falls through to the raw query (no-info degrade, pre-#62 path).
+
+    Both probes go through the shared adaptive cache (issue #115:
+    WindowServer port leak), so this never launches a second osascript
+    for the app name on the same tick.
     """
     app = _default_frontmost_app()
     if app is not None and app not in blink.AppBounce.TERMINAL_APPS:
         return None
-    try:
-        r = subprocess.run(
-            ["osascript", "-e",
-             'tell application "iTerm2" to get tty of current session '
-             'of current window'],
-            capture_output=True, text=True, timeout=2.0)
-        if r.returncode == 0 and r.stdout.strip():
-            return r.stdout.strip()
-    except Exception:
-        pass
-    return None
+    return _tty_probe()
 
 
 def _default_frontmost_app():
@@ -122,18 +188,9 @@ def _default_frontmost_app():
     the animator re-fire a still-armed Dock bounce when the terminal
     leaves the foreground. Any failure yields None (no info: the
     ``AppBounce`` coordinator holds its state and never re-fires).
+    Cached with an adaptive TTL (issue #115: WindowServer port leak).
     """
-    try:
-        r = subprocess.run(
-            ["osascript", "-e",
-             'tell application "System Events" to name of first '
-             'application process whose frontmost is true'],
-            capture_output=True, text=True, timeout=2.0)
-        if r.returncode == 0 and r.stdout.strip():
-            return r.stdout.strip()
-    except Exception:
-        pass
-    return None
+    return _app_probe()
 
 
 def watch(session_dir, *, pane_id: str, window_id: str, cfg: dict,
