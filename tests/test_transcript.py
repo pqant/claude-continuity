@@ -1081,6 +1081,32 @@ def test_split_fit_targets_active_main():
     # actually shown (original or merged)
     assert "main.merge" in transcript._JS
 
+# --- issue #116: search must follow the visible document --------------------
+
+
+def test_search_targets_active_main_not_load_time_cache():
+    # The merged view is the default since #112; the search loop cached
+    # ``.block`` nodes at load time, so it only ever marked the hidden
+    # original main and lazy-mounted merge sections stayed unmarked.
+    js = transcript._JS
+    assert "blocks=[...document.querySelectorAll('.block')]" not in js
+    assert "var am=activeMain()" in js
+    assert "am.querySelectorAll('.block')" in js
+
+
+def test_search_mounts_pending_sections_before_marking():
+    # "marks all matches" must cover sections not yet lazy-mounted: a run
+    # with an active query mounts every pending placeholder first.
+    js = transcript._JS
+    assert ".ccph:not([data-load])" in js and "forEach(ccPh)" in js
+
+
+def test_search_remarks_after_lazy_mount():
+    # sections that mount after the run (scroll or mount-all) must get
+    # marked too: each fill debounces a re-run while a query is active.
+    js = transcript._MERGE_JS
+    assert "setTimeout(run,250)" in js
+
 # --- issue #111: merged session header spans the row ------------------------
 
 
