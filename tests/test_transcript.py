@@ -1197,13 +1197,23 @@ def test_merge_session_header_prominent_divider():
     # soft accent tint tokens in all three theme blocks
     for tok in ("--accbg0", "--accbg1", "--accbg2", "--accbg3"):
         assert css.count(tok) >= 3, tok
-    # header: accent tint background, accent title, accent top border
+    # header surface comes from theme tokens (issue #119 variant A: neutral
+    # --fg title on --bg, no accent tint); accent stays identity-only as the
+    # left band and the thick top line
+    i = css.index("main.merge .sesshd{")
+    rule = css[i:css.index("}", i)]
+    assert "background:var(--bg)" in rule
+    assert "color:var(--fg)" in rule
     for n in range(4):
         i = css.index(f"main.merge section.c{n} .sesshd{{")
         rule = css[i:css.index("}", i)]
-        assert f"background:var(--accbg{n})" in rule
-        assert f"color:var(--acc{n})" in rule
+        assert f"border-left-color:var(--acc{n})" in rule
         assert f"border-top:3px solid var(--acc{n})" in rule
+        assert "accbg" not in rule
+        assert "color:var(--acc" not in rule
+    # 2 px reading gap below the header in the merged flow (issue #119); the
+    # split flush handoff (issue #118) stays 0 via the split rule below
+    assert "main.merge .sesshd{margin-bottom:2px}" in css
     # sticky at the pane top while its session scrolls (split mode); every
     # margin around the header is zeroed (and the last content block drops
     # its bottom margin) so the sticky headers hand off flush with no tail
@@ -1213,6 +1223,25 @@ def test_merge_session_header_prominent_divider():
     # the page badge must stay above the sticky header
     i = css.index(".pagebadge{")
     assert "z-index:6" in css[i:css.index("}", i)]
+
+
+def test_merge_header_collapse_chevron_and_badge():
+    # issue #119 (variant A): the header carries a chevron toggle with
+    # aria-expanded that collapses/expands the session's .ccin, plus a
+    # muted "N block" badge; every session starts expanded and the state
+    # is never persisted.
+    js = transcript._MERGE_JS
+    assert "ccchev" in js
+    assert "aria-expanded','true'" in js
+    assert "aria-expanded',c?'false':'true'" in js
+    assert "classList.toggle('collapsed')" in js
+    assert "classList.add('collapsed')" not in js   # no session starts collapsed
+    assert "ccblk" in js
+    assert "' block'" in js
+    css = transcript._CSS
+    assert "main.merge section.collapsed .ccin{display:none}" in css
+    assert "main.merge .ccchev{" in css
+    assert "main.merge .ccblk{" in css
 
 def test_sidecar_carries_galleries_for_merged_chips(tmp_path):
     # merged chips open galleries by id; the sidecar must carry its own
