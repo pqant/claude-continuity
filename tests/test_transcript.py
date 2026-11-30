@@ -1082,6 +1082,21 @@ def test_export_sidecar_nnn_falls_back_to_dir(tmp_path):
     side = (dest / f"{stem}.content.js").read_text(encoding="utf-8")
     assert side.startswith("window.__ccMergePut(12,")
 
+
+def test_export_sidecar_carries_sticky_fix_bootstrap(tmp_path):
+    # issue #118: pages exported before the fix keep their old inline CSS,
+    # so the sidecar also injects the split flush-stack override late.
+    # The bootstrap must sit AFTER the __ccMergePut call (the startswith
+    # contract above) and stay idempotent via its element id.
+    proj = tmp_path / "proj"
+    dest = proj / "sessions" / "007" / "checkpoint"
+    stem = transcript.export_session(_fixture(tmp_path), dest, _meta())
+    side = (dest / f"{stem}.content.js").read_text(encoding="utf-8")
+    assert side.startswith("window.__ccMergePut(")
+    assert "ccStickyFix" in side
+    assert "main.merge.split .sesshd{margin:0 0 8px}" in side
+    assert side.index("ccStickyFix") > side.rindex("<section")
+
 # --- issue #110: merged split view + per-session accent colors --------------
 
 
@@ -1188,8 +1203,10 @@ def test_merge_session_header_prominent_divider():
         assert f"background:var(--accbg{n})" in rule
         assert f"color:var(--acc{n})" in rule
         assert f"border-top:3px solid var(--acc{n})" in rule
-    # sticky at the pane top while its session scrolls (split mode)
-    assert "main.merge.split .sesshd{position:sticky;top:0;z-index:5}" in css
+    # sticky at the pane top while its session scrolls (split mode); the
+    # margin-top is zeroed so the sticky header never leaves a gap strip
+    # above it (issue #118: the previous section's tail block floated there)
+    assert "main.merge.split .sesshd{position:sticky;top:0;z-index:5;margin:0 0 8px}" in css
     # the page badge must stay above the sticky header
     i = css.index(".pagebadge{")
     assert "z-index:6" in css[i:css.index("}", i)]
