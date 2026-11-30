@@ -1094,7 +1094,8 @@ def test_export_sidecar_carries_sticky_fix_bootstrap(tmp_path):
     side = (dest / f"{stem}.content.js").read_text(encoding="utf-8")
     assert side.startswith("window.__ccMergePut(")
     assert "ccStickyFix" in side
-    assert "main.merge.split .sesshd{margin:0 0 8px}" in side
+    assert "main.merge.split .sesshd{margin:0}" in side
+    assert "main.merge.split .ccin>.block:last-of-type{margin-bottom:0}" in side
     assert side.index("ccStickyFix") > side.rindex("<section")
 
 # --- issue #110: merged split view + per-session accent colors --------------
@@ -1203,10 +1204,12 @@ def test_merge_session_header_prominent_divider():
         assert f"background:var(--accbg{n})" in rule
         assert f"color:var(--acc{n})" in rule
         assert f"border-top:3px solid var(--acc{n})" in rule
-    # sticky at the pane top while its session scrolls (split mode); the
-    # margin-top is zeroed so the sticky header never leaves a gap strip
-    # above it (issue #118: the previous section's tail block floated there)
-    assert "main.merge.split .sesshd{position:sticky;top:0;z-index:5;margin:0 0 8px}" in css
+    # sticky at the pane top while its session scrolls (split mode); every
+    # margin around the header is zeroed (and the last content block drops
+    # its bottom margin) so the sticky headers hand off flush with no tail
+    # block or gap strip above the incoming header (issue #118)
+    assert "main.merge.split .sesshd{position:sticky;top:0;z-index:5;margin:0}" in css
+    assert "main.merge.split .ccin>.block:last-of-type{margin-bottom:0}" in css
     # the page badge must stay above the sticky header
     i = css.index(".pagebadge{")
     assert "z-index:6" in css[i:css.index("}", i)]
