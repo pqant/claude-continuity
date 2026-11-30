@@ -2,6 +2,12 @@
 
 All notable changes to cc-continuity are documented here.
 
+## [0.3.86] - 2026-11-30
+
+### Fixed
+
+- Images attached during skill invocations are no longer dropped from the transcript export (issue #117). Claude Code writes such a paste as an `isMeta` user sibling that carries the base64 image AND the `Base directory for this skill:` line in one record; the noise-prefix filter in `parse_conversation` continued past the whole record before using the image it had already collected, so the base64 bytes vanished with the noise text and the chip was left as a dead "could not be embedded" placeholder (the path-only sibling cannot embed either once the `image-cache` file is pruned). The noise text still drops, but the collected image now survives into the existing chip path (numbered thumbnail plus lightbox gallery) and the path-only sibling folds into the live chip via the issue #59 guard. Two tests were written first (noise record keeps its image, sibling folds into the live chip), and the live proof drives a real Chrome over a real session export asserting the merged-view chip click opens the lightbox with a `data:image` source.
+
 ## [0.3.85] - 2026-11-30
 
 ### Fixed
