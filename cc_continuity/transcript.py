@@ -237,38 +237,44 @@ def parse_conversation(lines: list[str]) -> list[Block]:
         had_image = False
         if text:
             if text.startswith(_NOISE_PREFIXES):
-                continue
-            # Real records are "Stop hook feedback:\nCONTINUITY ...";
-            # only these injections drop, other hook feedback survives
-            # (issue #54).
-            if text[:120].replace("\n", " ").startswith(
-                    "Stop hook feedback: CONTINUITY"):
-                continue
-            if (rec["type"] == "assistant"
-                    and text.startswith("No response requested.")):
-                continue
-            # Image metadata lines become a chip; human text in a mixed
-            # record survives without them (issue #54).
-            kept = []
-            src_paths: list[str] = []
-            for ln in text.split("\n"):
-                if ln.startswith(_IMAGE_PREFIXES):
-                    had_image = True
-                    # Path-only records (issue #56): collect the disk path
-                    # unless a base64 block already embeds this record.
-                    if not imgs and ln.startswith("[Image: source:"):
-                        p = ln.split("source:", 1)[1].strip()
-                        if p.endswith("]"):
-                            p = p[:-1].strip()
-                        if p:
-                            src_paths.append(p)
-                else:
-                    kept.append(ln)
-            text = "\n".join(kept).strip()
-            for p in src_paths:
-                uri = _image_from_path(p)
-                if uri:
-                    imgs.append(uri)
+                # Issue #117: CC's skill-invocation sibling carries the
+                # pasted base64 image beside the noise line; the text
+                # drops but the collected imgs must survive into the
+                # chip path below instead of vanishing with the noise.
+                text = ""
+            else:
+                # Real records are "Stop hook feedback:\nCONTINUITY ...";
+                # only these injections drop, other hook feedback survives
+                # (issue #54).
+                if text[:120].replace("\n", " ").startswith(
+                        "Stop hook feedback: CONTINUITY"):
+                    continue
+                if (rec["type"] == "assistant"
+                        and text.startswith("No response requested.")):
+                    continue
+                # Image metadata lines become a chip; human text in a mixed
+                # record survives without them (issue #54).
+                kept = []
+                src_paths: list[str] = []
+                for ln in text.split("\n"):
+                    if ln.startswith(_IMAGE_PREFIXES):
+                        had_image = True
+                        # Path-only records (issue #56): collect the disk
+                        # path unless a base64 block already embeds this
+                        # record.
+                        if not imgs and ln.startswith("[Image: source:"):
+                            p = ln.split("source:", 1)[1].strip()
+                            if p.endswith("]"):
+                                p = p[:-1].strip()
+                            if p:
+                                src_paths.append(p)
+                    else:
+                        kept.append(ln)
+                text = "\n".join(kept).strip()
+                for p in src_paths:
+                    uri = _image_from_path(p)
+                    if uri:
+                        imgs.append(uri)
         if not text:
             if not had_image and not imgs:
                 continue
