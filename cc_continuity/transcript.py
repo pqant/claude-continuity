@@ -354,7 +354,7 @@ main.merge section.c0 .sesshd{border-left-color:var(--acc0);background:var(--acc
 main.merge section.c1 .sesshd{border-left-color:var(--acc1);background:var(--accbg1);color:var(--acc1);border-top:3px solid var(--acc1)}
 main.merge section.c2 .sesshd{border-left-color:var(--acc2);background:var(--accbg2);color:var(--acc2);border-top:3px solid var(--acc2)}
 main.merge section.c3 .sesshd{border-left-color:var(--acc3);background:var(--accbg3);color:var(--acc3);border-top:3px solid var(--acc3)}
-main.merge.split .sesshd{position:sticky;top:0;z-index:5;margin:0 0 8px}main.merge .ccin{border-left:3px solid transparent;padding-left:10px;margin-left:2px}
+main.merge.split .sesshd{position:sticky;top:0;z-index:5;margin:0}main.merge.split .ccin>.block:last-of-type{margin-bottom:0}main.merge .ccin{border-left:3px solid transparent;padding-left:10px;margin-left:2px}
 main.merge section.c0 .ccin{border-left-color:var(--acc0)}
 main.merge section.c1 .ccin{border-left-color:var(--acc1)}
 main.merge section.c2 .ccin{border-left-color:var(--acc2)}
@@ -1060,7 +1060,8 @@ def export_session(jsonl_path: Path, dest_dir: Path, meta: dict,
                  + "var s=document.createElement('style');"
                  "s.id='ccStickyFix';"
                  "if(!document.getElementById('ccStickyFix')){"
-                 "s.textContent='main.merge.split .sesshd{margin:0 0 8px}';"
+                 "s.textContent='main.merge.split .sesshd{margin:0}"
+                 "main.merge.split .ccin>.block:last-of-type{margin-bottom:0}';"
                  "document.head.appendChild(s);}\n").encode("utf-8"))
         except Exception:
             debug_log(f"sidecar skipped: {stem}.content.js")
