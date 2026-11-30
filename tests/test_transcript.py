@@ -132,6 +132,48 @@ def test_oversize_and_bad_type_stay_plain_chip():
     assert list(blocks[0][3]) == []
 
 
+# --- issue #117: noise text in an image record must not eat the image ----
+
+
+def _meta_rec(content, ts="2026-11-12T16:24:34.820Z"):
+    # CC writes the skill-invocation paste as an isMeta user sibling that
+    # carries both the base64 image and the skill base-directory line.
+    return json.dumps({"type": "user", "isMeta": True, "timestamp": ts,
+                       "message": {"content": content}})
+
+
+def test_noise_text_record_keeps_base64_image():
+    # The "Base directory for this skill:" text must drop, but the
+    # base64 image already collected from the same record must still
+    # reach the gallery (chip + lightbox), not vanish with the noise.
+    blocks = transcript.parse_conversation([
+        _meta_rec([_img(data="QUJD"),
+                   {"type": "text",
+                    "text": "Base directory for this skill: "
+                            "/Users/x/.claude/plugins/y"}])])
+    assert [t for _, t, _, _ in blocks] == ["🖼 image"]
+    assert list(blocks[0][3]) == ["data:image/png;base64,QUJD"]
+
+
+def test_skill_paste_path_sibling_folds_into_live_chip():
+    # The real shape from connector session 229: base64+noise record, then
+    # a path-only sibling whose image-cache file is long gone. The sibling
+    # must fold into the live chip (issue #59) instead of standing as a
+    # dead note chip next to a missing gallery.
+    ts = "2026-11-12T16:24:34.820Z"
+    blocks = transcript.parse_conversation([
+        _meta_rec([_img(data="QUJD"),
+                   {"type": "text",
+                    "text": "Base directory for this skill: /Users/x/p"}],
+                  ts=ts),
+        _rec("user", [{"type": "text", "text":
+                       "[Image: source: /Users/x/.claude/image-cache/"
+                       "907f4fec-a9f0-476b-b7da-9a86d854c323/16.png]"}],
+             ts=ts)])
+    assert [t for _, t, _, _ in blocks] == ["🖼 image"]
+    assert list(blocks[0][3]) == ["data:image/png;base64,QUJD"]
+
+
 def test_render_html_chip_clickable_with_images():
     b = [("user", "🖼 image", None, ("data:image/png;base64,QUJD",)),
          ("user", "metin", None, ("data:image/png;base64,QkI=",))]
