@@ -1175,7 +1175,9 @@ def test_merge_session_header_spans_row():
     i = css.index("main.merge .sesshd{")
     rule = css[i:css.index("}", i)]
     assert "width:auto" in rule
-    assert "display:block" in rule
+    # #119 lays the header row out as flex (chevron | label | badge);
+    # either block or flex fills the pane row (vs the max-content base h2)
+    assert "display:flex" in rule or "display:block" in rule
 
 # --- issue #113: merged chips must open their own gallery -------------------
 
@@ -1210,7 +1212,8 @@ def test_merge_session_header_prominent_divider():
         assert f"border-left-color:var(--acc{n})" in rule
         assert f"border-top:3px solid var(--acc{n})" in rule
         assert "accbg" not in rule
-        assert "color:var(--acc" not in rule
+        # no accent title colour ("border-left-color" is the allowed accent use)
+        assert "color:var(--acc" not in rule.replace("border-left-color", "")
     # 2 px reading gap below the header in the merged flow (issue #119); the
     # split flush handoff (issue #118) stays 0 via the split rule below
     assert "main.merge .sesshd{margin-bottom:2px}" in css
