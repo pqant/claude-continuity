@@ -2,6 +2,12 @@
 
 All notable changes to cc-continuity are documented here.
 
+## [0.3.89] - 2026-12-01
+
+### Fixed
+
+- The What's new entries in the README that still linked their pre-maintenance commit hashes now resolve to their canonical commits.
+
 ## [0.3.88] - 2026-11-30
 
 ### Fixed
