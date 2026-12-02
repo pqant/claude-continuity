@@ -140,6 +140,18 @@ def run_doctor(home: Path, runner=subprocess.run,
         isinstance(cfg.get("window_tokens"), int)
     add("config", cfg_ok, str(cfg_path))
 
+    # 6b: lane mode visibility (Design 8.5, T7): the EFFECTIVE
+    # lanes_enabled and the layer that supplied it (default / global /
+    # project:<path> / env / LANES_OFF). Visibility, not health: OFF is
+    # ok:True. An invalid-typed value warns; the reader fails CLOSED.
+    from . import config  # local: doctor stays import-light
+    lane_val, lane_layer = config.lanes_status({}, cwd=Path.cwd())
+    if lane_layer.startswith("invalid:"):
+        add("lanes", False, "lanes_enabled must be bool; treated as "
+            f"false ({lane_layer})", warning=True)
+    else:
+        add("lanes", True, f"lanes_enabled={lane_val} ({lane_layer})")
+
     # 6a: config-sanity (issue #36): the rotation gate order plus window
     #     and endpoint plausibility. Warn-only — the values are the user's
     #     call, but an inverted gate must not pass silently.

@@ -28,7 +28,8 @@ def cc_home(tmp_path, monkeypatch):
 #: explicitly with monkeypatch.setenv.
 _LEAKY_ENV = ("TMUX", "TMUX_PANE", "CC_CONTINUITY_NAME",
               "CC_CONTINUITY_SESSION", "CLAUDE_CODE_MAX_CONTEXT_TOKENS",
-              "CLAUDE_ENV_FILE", "CC_CONTINUITY")
+              "CLAUDE_ENV_FILE", "CC_CONTINUITY",
+              "CC_CONTINUITY_LANES")
 
 
 @pytest.fixture(autouse=True)
