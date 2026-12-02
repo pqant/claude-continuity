@@ -331,6 +331,18 @@ def build_parser() -> argparse.ArgumentParser:
     p_lane_add.add_argument("--base", default=None,
                             help="base sha (default: HEAD)")
     lane_sub.add_parser("list", help="list lanes of this repo")
+    for _v, _h in (("suspend", "park a lane: record session id, sync the "
+                               "transcript copy (Design 4.4)"),
+                   ("resume", "reopen a lane session by id (Design 4.3 "
+                              "ladder)"),
+                   ("sync", "explicit code sync onto the source repo "
+                            "(Design 5.1)")):
+        _p = lane_sub.add_parser(_v, help=_h)
+        _p.add_argument("slug")
+        if _v in ("suspend", "resume"):
+            _p.add_argument("--session", default=None,
+                            help="session id override (default: last "
+                                 "recorded)")
     return parser
 
 

@@ -444,6 +444,141 @@ def _write_clone_flag(clone: Path) -> None:
                              json.dumps({"lanes_enabled": True}, indent=2))
 
 
+# ------------------------------------------- lifecycle: suspend/resume/sync
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+
+
+def _require_meta(cwd: str | Path, slug: str) -> tuple[str, dict]:
+    slug = validate_slug(slug)
+    repo = Path(project.resolve_root(cwd)).name
+    meta = _read_meta(lane_data_root(repo, slug) / "meta.json")
+    if meta is None or meta.get("slug") != slug:
+        raise LaneError(f"no lane '{slug}' for repo '{repo}' "
+                        f"(run 'cc-continuity lane add {slug}' first)")
+    return repo, meta
+
+
+def _last_session_id(meta: dict) -> str | None:
+    """Last ``session_id`` from the capsule's cc-continuity project.json
+    (the sessions[] record carries it, CODE-QUOTE C55)."""
+    key = meta.get("cc_project_key")
+    if not isinstance(key, str) or not key:
+        return None
+    rec = _read_meta(paths.project_dir(key) / "project.json")
+    if not rec:
+        return None
+    for s in reversed(rec.get("sessions") or []):
+        if isinstance(s, dict) and isinstance(s.get("session_id"), str) \
+                and s["session_id"]:
+            return s["session_id"]
+    return None
+
+
+def _canonical_transcript(meta: dict, sid: str) -> Path:
+    """CC's own transcript location for the capsule (ladder 4.3(4))."""
+    clone = Path(meta.get("clone_path") or "")
+    return (Path.home() / ".claude" / "projects"
+            / _cc_projects_name(clone) / f"{sid}.jsonl")
+
+
+def _copy_transcript(meta: dict, sid: str) -> Path:
+    return Path(meta["data_root"]) / "transcripts" / f"{sid}.jsonl"
+
+
+def lane_suspend(cwd: str | Path, slug: str, session: str | None = None) -> dict:
+    """Design 4.4 clean-close bookkeeping. The checkpoint/handoff itself is
+    driven IN the lane pane (the cc-continuity protocol); the tool side:
+    (b) sync CANONICAL -> COPY BEFORE parking, record the last session_id
+    into meta.json, verify the 4.2 copy. SUSPEND != ARCHIVE - everything
+    stays in place."""
+    repo, meta = _require_meta(cwd, slug)
+    sid = session or meta.get("session_id") or _last_session_id(meta)
+    if not isinstance(sid, str) or not sid:
+        raise LaneError(f"lane '{slug}': no session id to suspend "
+                        f"(no meta.session_id, no sessions[] record, no "
+                        f"--session)")
+    canon = _canonical_transcript(meta, sid)
+    copy = _copy_transcript(meta, sid)
+    copied = copy.is_file()
+    if canon.is_file():
+        copy.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(canon, copy)  # (b) canonical -> copy, always fresh
+        copied = True
+    meta["session_id"] = sid
+    atomic.atomic_write_json(Path(meta["data_root"]) / "meta.json", meta)
+    return {"session_id": sid, "copied": copied and canon.is_file(),
+            "copy_present": copied}
+
+
+def lane_resume(cwd: str | Path, slug: str, session: str | None = None, *,
+                runner=subprocess.run) -> int:
+    """Design 4.3 ladder, ending ALWAYS by ID (cp-309 rule): name-source
+    seal (4.5) -> last session_id (meta or project.json C55) -> canonical
+    transcript, else the data-root copy restored to the EXACT original path
+    as the single holder (C64) -> ``claude --resume <id>`` from the capsule.
+    All transcripts gone: say so EXPLICITLY and continue from the
+    cc-continuity handoff (4.3(5)) - exit 3."""
+    repo, meta = _require_meta(cwd, slug)
+    # 4.5: THE sole pillar - the clone's origin points at the main repo
+    # (PROBE C60); a flip of the name source to git-remote would map every
+    # clone into the main bucket. Re-check on every resume.
+    mode = os.environ.get("CLAUDE_MEM_PROJECT_NAME_SOURCE", "")
+    if mode and mode != "path":
+        raise LaneError(
+            "CLAUDE_MEM_PROJECT_NAME_SOURCE="
+            f"{mode!r} - only unset or 'path' is safe (Design 4.5): a "
+            "git-remote flip maps every clone into the main bucket")
+    sid = session or meta.get("session_id") or _last_session_id(meta)
+    if not isinstance(sid, str) or not sid:
+        print("lane resume: no session id and no transcript copy - continue "
+              "from the cc-continuity handoff (Design 4.3 step 5)")
+        return 3
+    canon = _canonical_transcript(meta, sid)
+    copy = _copy_transcript(meta, sid)
+    if not canon.is_file():
+        if not copy.is_file():
+            print(f"lane resume: no canonical transcript and no data-root "
+                  f"copy for {sid} - continue from the cc-continuity "
+                  f"handoff (Design 4.3 step 5)")
+            return 3
+        canon.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(copy, canon)  # restore to the EXACT original path
+    r = runner(["claude", "--resume", sid], cwd=str(meta["clone_path"]))
+    return getattr(r, "returncode", 0)
+
+
+def lane_sync(cwd: str | Path, slug: str, *, runner=subprocess.run) -> dict:
+    """Design 5.1: NO auto-sync - explicit only. fetch + ``merge --ff-only``
+    onto origin/<source-HEAD> (the capsule must carry no clone-side commits;
+    a non-ff refusal is the honest stop), then re-apply the recorded sparse
+    set (C87) and record old->new sha + date into meta.json."""
+    repo, meta = _require_meta(cwd, slug)
+    clone = Path(meta["clone_path"])
+    src = meta.get("source_repo")
+    if not isinstance(src, str) or not Path(src).is_dir():
+        raise LaneError(f"lane '{slug}': source repo {src!r} is not "
+                        f"reachable; cannot sync")
+    branch = _git(runner, "symbolic-ref", "--short", "HEAD", cwd=src)
+    _git(runner, "fetch", "origin", cwd=clone)
+    old = _git(runner, "rev-parse", "HEAD", cwd=clone)
+    _git(runner, "merge", "--ff-only", f"origin/{branch}", cwd=clone)
+    _git(runner, "sparse-checkout", "reapply", cwd=clone)
+    new = _git(runner, "rev-parse", "HEAD", cwd=clone)
+    syncs = meta.get("syncs")
+    if not isinstance(syncs, list):
+        syncs = []
+    syncs.append({"utc": _now(), "old_sha": old, "new_sha": new,
+                  "kind": "tool-sync",
+                  "note": f"fetch+merge --ff-only origin/{branch}; "
+                          f"sparse re-applied (C87)"})
+    meta["syncs"] = syncs
+    atomic.atomic_write_json(Path(meta["data_root"]) / "meta.json", meta)
+    return {"old": old, "new": new}
+
+
 # ------------------------------------------------------------------- cli
 
 
@@ -461,17 +596,31 @@ def cmd_lane(args) -> int:
     try:
         if action == "add":
             meta = lane_add(Path.cwd(), args.slug, base=args.base)
-        elif action == "list":
+            print(f"lane '{meta['slug']}' created at {meta['clone_path']} "
+                  f"(base {meta['base_sha'][:8]}, data root "
+                  f"{meta['data_root']})")
+            return 0
+        if action == "list":
             return _cmd_list(cfg)
-        else:
-            print("lane: expected 'add' or 'list'", file=sys.stderr)
-            return 2
+        if action == "suspend":
+            r = lane_suspend(Path.cwd(), args.slug, session=args.session)
+            state = "ok" if r["copy_present"] else (
+                "MISSING - the SessionEnd hook writes the 4.2 copy")
+            print(f"lane '{args.slug}' suspended: session {r['session_id']} "
+                  f"recorded; transcript copy {state}")
+            return 0
+        if action == "resume":
+            return lane_resume(Path.cwd(), args.slug, session=args.session)
+        if action == "sync":
+            r = lane_sync(Path.cwd(), args.slug)
+            print(f"lane '{args.slug}' synced: {r['old'][:8]} -> "
+                  f"{r['new'][:8]} (sparse re-applied)")
+            return 0
+        print("lane: expected add|list|suspend|resume|sync", file=sys.stderr)
+        return 2
     except LaneError as exc:
         print(f"lane: {exc}", file=sys.stderr)
         return 1
-    print(f"lane '{meta['slug']}' created at {meta['clone_path']} "
-          f"(base {meta['base_sha'][:8]}, data root {meta['data_root']})")
-    return 0
 
 
 def _cmd_list(cfg) -> int:

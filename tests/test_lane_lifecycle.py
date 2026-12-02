@@ -1,0 +1,203 @@
+"""suspend / resume / sync (Design 4.3/4.4/4.5/5.1). The canonical
+transcript lives under ``$HOME/.claude/projects`` (HOME redirected per
+test); the data-root copy under the cc_home fixture. ``claude`` itself is
+faked with the injected runner."""
+
+import json
+from pathlib import Path
+
+import pytest
+
+from cc_continuity import cli, lane
+from test_lane_add import _git, lane_env, src  # noqa: F401  (shared fixtures)
+
+
+def _mk_session(meta, sid):
+    d = paths_project_dir(meta["cc_project_key"])
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "project.json").write_text(json.dumps(
+        {"sessions": [{"name": "x", "session_id": sid, "nnn": "001",
+                       "created": "t"}]}), encoding="utf-8")
+
+
+def paths_project_dir(key):
+    from cc_continuity import paths
+    return paths.project_dir(key)
+
+
+def _canon(fake_home, meta, sid):
+    name = str(Path(meta["clone_path"])).replace("/", "-")
+    return fake_home / ".claude" / "projects" / name / f"{sid}.jsonl"
+
+
+def _runner_ok(calls):
+    def runner(cmd, **kw):
+        calls.append((cmd, kw))
+
+        class R:
+            returncode = 0
+        return R()
+    return runner
+
+
+# ------------------------------------------------------------- suspend
+
+
+def test_suspend_syncs_canonical_to_copy(lane_env, tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path / "fh"))
+    meta = lane.lane_add(Path.cwd(), "alpha")
+    _mk_session(meta, "s1")
+    canon = _canon(tmp_path / "fh", meta, "s1")
+    canon.parent.mkdir(parents=True, exist_ok=True)
+    canon.write_text("raw-jsonl-1\n", encoding="utf-8")
+    r = lane.lane_suspend(Path.cwd(), "alpha")
+    assert r == {"session_id": "s1", "copied": True, "copy_present": True}
+    on_disk = json.loads((Path(meta["data_root"]) / "meta.json")
+                         .read_text(encoding="utf-8"))
+    assert on_disk["session_id"] == "s1"
+    copy = Path(meta["data_root"]) / "transcripts" / "s1.jsonl"
+    assert copy.read_text(encoding="utf-8") == "raw-jsonl-1\n"
+
+
+def test_suspend_without_canonical_reports_missing(lane_env, tmp_path,
+                                                   monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path / "fh"))
+    meta = lane.lane_add(Path.cwd(), "alpha")
+    _mk_session(meta, "s1")  # no canonical transcript on disk
+    r = lane.lane_suspend(Path.cwd(), "alpha")
+    assert r["session_id"] == "s1" and r["copy_present"] is False
+    # --session override wins
+    assert lane.lane_suspend(Path.cwd(), "alpha",
+                             session="other")["session_id"] == "other"
+
+
+def test_suspend_without_any_session_errors(lane_env, tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path / "fh"))
+    lane.lane_add(Path.cwd(), "alpha")
+    with pytest.raises(lane.LaneError):
+        lane.lane_suspend(Path.cwd(), "alpha")
+
+
+# -------------------------------------------------------------- resume
+
+
+def test_resume_by_id_from_canonical(lane_env, tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path / "fh"))
+    meta = lane.lane_add(Path.cwd(), "alpha")
+    _mk_session(meta, "s1")
+    canon = _canon(tmp_path / "fh", meta, "s1")
+    canon.parent.mkdir(parents=True, exist_ok=True)
+    canon.write_text("x\n", encoding="utf-8")
+    calls = []
+    assert lane.lane_resume(Path.cwd(), "alpha",
+                            runner=_runner_ok(calls)) == 0
+    cmd, kw = calls[-1]
+    assert cmd == ["claude", "--resume", "s1"]
+    assert kw["cwd"] == meta["clone_path"]
+
+
+def test_resume_restores_copy_to_exact_original_path(lane_env, tmp_path,
+                                                     monkeypatch):
+    """Ladder (4) + C64: no canonical, data-root copy present -> the copy is
+    restored to the EXACT original path as the single holder, opened by ID."""
+    monkeypatch.setenv("HOME", str(tmp_path / "fh"))
+    meta = lane.lane_add(Path.cwd(), "alpha")
+    _mk_session(meta, "s1")
+    copy = Path(meta["data_root"]) / "transcripts" / "s1.jsonl"
+    copy.parent.mkdir(parents=True, exist_ok=True)
+    copy.write_text("from-copy\n", encoding="utf-8")
+    calls = []
+    assert lane.lane_resume(Path.cwd(), "alpha",
+                            runner=_runner_ok(calls)) == 0
+    assert _canon(tmp_path / "fh", meta, "s1").read_text(
+        encoding="utf-8") == "from-copy\n"
+    assert [c for c, _ in calls] == [["claude", "--resume", "s1"]]
+
+
+def test_resume_all_gone_says_handoff(lane_env, tmp_path, monkeypatch,
+                                      capsys):
+    monkeypatch.setenv("HOME", str(tmp_path / "fh"))
+    meta = lane.lane_add(Path.cwd(), "alpha")
+    _mk_session(meta, "s1")
+    assert lane.lane_resume(Path.cwd(), "alpha") == 3
+    assert "handoff" in capsys.readouterr().out
+
+
+def test_resume_name_source_seal(lane_env, tmp_path, monkeypatch):
+    """Design 4.5: the sole pillar - any CLAUDE_MEM_PROJECT_NAME_SOURCE
+    other than unset/path is a resume-time hard stop."""
+    monkeypatch.setenv("HOME", str(tmp_path / "fh"))
+    lane.lane_add(Path.cwd(), "alpha")
+    monkeypatch.setenv("CLAUDE_MEM_PROJECT_NAME_SOURCE", "git-remote")
+    with pytest.raises(lane.LaneError) as ei:
+        lane.lane_resume(Path.cwd(), "alpha")
+    assert "git-remote" in str(ei.value)
+    monkeypatch.setenv("CLAUDE_MEM_PROJECT_NAME_SOURCE", "path")
+    assert lane.lane_resume(Path.cwd(), "alpha") == 3  # step 5 (no t-log)
+
+
+# ---------------------------------------------------------------- sync
+
+
+def test_sync_ff_records_pair_and_seal_survives(lane_env, src):
+    meta = lane.lane_add(Path.cwd(), "alpha")
+    (src / "new_code.py").write_text("y\n", encoding="utf-8")
+    _git(src, "add", "-A")
+    _git(src, "-c", "user.name=probe", "-c", "user.email=probe@local",
+         "commit", "-q", "-m", "second")
+    new_head = _git(src, "rev-parse", "HEAD")
+    cl = Path(meta["clone_path"])
+    r = lane.lane_sync(Path.cwd(), "alpha")
+    assert r["old"] == meta["base_sha"] and r["new"] == new_head
+    assert _git(cl, "rev-parse", "HEAD") == new_head
+    assert (cl / "new_code.py").is_file()
+    # the whole-set seal survives sync (C81/C82/C87)
+    assert not (cl / "memory" / "MEMORY.md").exists()
+    assert not (cl / "experiments").exists()
+    assert (cl / ".git" / "info" / "sparse-checkout").read_text().split() \
+        == lane.SPARSE_PATTERN
+    assert _git(cl, "status", "--porcelain") == ""
+    on_disk = json.loads((Path(meta["data_root"]) / "meta.json")
+                         .read_text(encoding="utf-8"))
+    last = on_disk["syncs"][-1]
+    assert last["kind"] == "tool-sync"
+    assert last["old_sha"] == meta["base_sha"] and last["new_sha"] == new_head
+    assert "utc" in last
+
+
+def test_sync_noop_records_pair(lane_env):
+    meta = lane.lane_add(Path.cwd(), "alpha")
+    r = lane.lane_sync(Path.cwd(), "alpha")
+    assert r["old"] == r["new"] == meta["base_sha"]
+    on_disk = json.loads((Path(meta["data_root"]) / "meta.json")
+                         .read_text(encoding="utf-8"))
+    assert len(on_disk["syncs"]) == 1
+
+
+def test_sync_refuses_non_ff(lane_env, src):
+    """A forbidden clone-side commit makes --ff-only refuse: honest stop,
+    meta untouched (no syncs entry)."""
+    meta = lane.lane_add(Path.cwd(), "alpha")
+    cl = Path(meta["clone_path"])
+    (cl / "hello.py").write_text("mutated\n", encoding="utf-8")
+    _git(cl, "add", "hello.py")
+    _git(cl, "-c", "user.name=probe", "-c", "user.email=probe@local",
+         "commit", "-q", "-m", "illegal")
+    (src / "new_code.py").write_text("y\n", encoding="utf-8")
+    _git(src, "add", "-A")
+    _git(src, "-c", "user.name=probe", "-c", "user.email=probe@local",
+         "commit", "-q", "-m", "second")
+    with pytest.raises(lane.LaneError):
+        lane.lane_sync(Path.cwd(), "alpha")
+    on_disk = json.loads((Path(meta["data_root"]) / "meta.json")
+                         .read_text(encoding="utf-8"))
+    assert on_disk["syncs"] == []
+
+
+# ----------------------------------------------------------------- cli
+
+
+def test_cli_unknown_lane_verb(lane_env, capsys):
+    capsys.readouterr()
+    assert cli.main(["lane", "suspend", "nope"]) == 1
+    assert "no lane 'nope'" in capsys.readouterr().err
