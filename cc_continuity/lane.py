@@ -95,6 +95,44 @@ _EXCLUDE_LINES = (".claude/", "CLAUDE.local.md")
 _MAX_SLUG = 22
 _SLUG_RE = re.compile(r"[a-z]|[a-z][a-z0-9-]*[a-z]")
 
+# ---- Design 3 lane settings = PERMANENT FILE (the P1-P9 pilot template) --
+# The six claude-mem SEARCH tools are denied until the PreToolUse hook ships
+# (item 12b/K9); work_state_read/write stay allowed (item 12, C12). The pip
+# denies per C43. `cat`/`cp`/`mv`/`ln -s` are OUT of the allow set (round-
+# 14-ek-7 C96): any use surfaces as a permission prompt = VISIBLE GATE.
+_CLAUDE_MEM_SEARCH_DENY = [
+    "mcp__plugin_claude-mem_mcp-search__search",
+    "mcp__plugin_claude-mem_mcp-search__timeline",
+    "mcp__plugin_claude-mem_mcp-search__get_observations",
+    "mcp__plugin_claude-mem_mcp-search__get_tool_uses",
+    "mcp__plugin_claude-mem_mcp-search__dumb_search",
+    "mcp__plugin_claude-mem_mcp-search__important_workflow",
+]
+_PIP_DENY = [
+    "Bash(pip *)", "Bash(pip3 *)", "Bash(python3 -m pip *)",
+    "Bash(./venv/bin/python -m pip *)",
+]
+_MCP_ALLOW = [
+    "mcp__cloudcli-browser__browser_*",
+    "mcp__plugin_claude-mem_mcp-search__work_state_read",
+    "mcp__plugin_claude-mem_mcp-search__work_state_write",
+    "mcp__tavily__tavily_*",
+]
+_EDIT_ALLOWED_DIRS = ("artifacts", "automem", "notes", "local_mem", "work")
+
+#: Design 9/G3 + round-14-ek-11 routing note, byte-identical to the pilot
+#: lane-a CLAUDE.local.md (the ek-11-corrected form: session dump as a
+#: plain-file instruction, NO skills directory EVER created - any
+#: directory-form skills entry marks the mcp-needs-auth cache, C102/C104).
+_LOCAL_MD = """# Lane capsule routing (lane {slug}, base-sha {base8})
+- This clone is READ-ONLY for tracked files. All article writing goes to the data root {dr}/:
+  - article notes and STATE-*/HANDOFF-* files -> {dr}/notes/ (NEVER memory/ or docs/local_mem/ here)
+  - session dump (lane-save): whenever a session summary/dump is asked for (the former compact-save skill), write the FULL session dump as a new markdown file {dr}/local_mem/{{TIMESTAMP}}.md (YYYYMMDD-HHMMSS naming) BEFORE the context is trimmed; this lane has NO skills directory - this routing line is the only mechanism (round 14-ek-11); NEVER write docs/local_mem/ here
+  - article text + experiment code + data -> {dr}/work/ (its own git repo); EVERY git command for that repo must carry `-C {dr}/work`
+- Pipeline runs must pass `--output-dir {dr}/artifacts`.
+- Do not read article paths from git history with `git show` / `git log -p` (article-1 state lives there; reading it is out of scope).
+"""
+
 
 # ------------------------------------------------------------------ paths
 
@@ -227,9 +265,14 @@ def lane_add(cwd: str | Path, slug: str, base: str | None = None, *,
         # own repo (CLAUDE.local.md routes every work git command to -C it).
         _git(runner, "-c", "init.defaultBranch=main", "init", str(dr / "work"),
              cwd=dr)
+        # Design 3/9/13 artifacts + the project-scoped flag file (8.1b)
+        _write_lane_settings(repo, root, cl, dr, slug)
+        _write_lane_local_md(cl, dr, slug, base)
+        _write_clone_flag(cl)
         meta = {
             "slug": slug,
             "repo": repo,
+            "source_repo": str(root),
             "clone_path": str(cl),
             "data_root": str(dr),
             "cc_project_key": project.project_key_for_root(cl),
@@ -241,10 +284,13 @@ def lane_add(cwd: str | Path, slug: str, base: str | None = None, *,
             "sparse_denylist": list(SPARSE_DENYLIST),
             "session_id": None,
             "settings": "<clone>/.claude/settings.local.json",
-            "lane_add": "cc-continuity lane add (Design 1/2/5.1/10)",
+            "lane_add": "cc-continuity lane add (Design 1/2/3/5.1/9/10/13)",
             "syncs": [],
         }
         atomic.atomic_write_json(dr / "meta.json", meta)
+        # item 13b TWO-WAY: every existing lane gains the new lane's Read
+        # denies now (the new lane already carries theirs).
+        _update_sibling_settings(repo, slug)
         return meta
     except BaseException:
         # never leave a half-made capsule behind - but ONLY this call's dirs;
@@ -267,6 +313,135 @@ def _append_exclude(clone: Path) -> None:
         with p.open("a", encoding="utf-8") as f:
             for line in add:
                 f.write(line + "\n")
+
+
+# ------------------------------------------- settings / routing artifacts
+
+
+def _iter_lane_metas(repo: str) -> list[dict]:
+    """Every meta.json under the data-root tree of one repo (sorted)."""
+    base = paths.continuity_home() / "lanes" / repo
+    metas = []
+    if base.is_dir():
+        for child in sorted(base.iterdir()):
+            meta = _read_meta(child / "meta.json")
+            if meta is not None:
+                metas.append(meta)
+    return metas
+
+
+def _cc_projects_name(abs_root: Path) -> str:
+    """The CC transcripts dir name for a root (``/a/b`` -> ``-a-b``)."""
+    return str(abs_root).replace("/", "-")
+
+
+def _lane_read_denies(repo: str, slug: str) -> list[str]:
+    """Per-sibling Read denies (item 13b): clone + data root + CC project
+    dir. Written with the pilot's byte-exact double-slash absolute form."""
+    cl = clone_dir(repo, slug)
+    dr = lane_data_root(repo, slug)
+    return [
+        f"Read(//{cl}/**)",
+        f"Read(//{dr}/**)",
+        f"Read(//{paths.projects_dir()}/{project.project_key_for_root(cl)}/**)",
+    ]
+
+
+def _settings_obj(repo: str, main_root: Path, clone: Path, dr: Path,
+                  sibling_slugs: list[str]) -> dict:
+    """The Design 3 permission file, structurally byte-identical to the
+    pilot A/B settings.local.json that passed P1-P9 (key order included).
+    The deny list is deterministic: fixed base denies, then every sibling's
+    Read trio (sorted), then the claude-mem search six (K9) and the pip four
+    (C43)."""
+    denies = [
+        f"Edit(//{clone}/**)",                      # the capsule itself
+        f"Edit(//{main_root}/**)",                  # the main checkout
+        f"Read(//{main_root}/**)",                  # item 13: read seal
+        f"Read(//{Path.home() / '.claude' / 'projects' / _cc_projects_name(main_root)}/**)",
+        f"Read(//{paths.projects_dir()}/{project.project_key_for_root(main_root)}/**)",
+    ]
+    for s in sorted(sibling_slugs):
+        denies += _lane_read_denies(repo, s)
+    denies += _CLAUDE_MEM_SEARCH_DENY + _PIP_DENY
+    allows = [f"Edit(//{dr}/{d}/**)" for d in _EDIT_ALLOWED_DIRS]
+    allows += [
+        "Bash(git status *)", "Bash(git diff *)", "Bash(git log *)",
+        "Bash(git ls-files *)",
+        f"Bash(git -C {dr}/work *)",                # work-repo add/commit
+        "Bash(ls *)", "Bash(mkdir *)", "Bash(du *)", "Bash(tail *)",
+        "Bash(ps *)", "Bash(sleep *)", "Bash(python3 *)",
+        "Bash(./venv/bin/python *)", "Bash(./venv/bin/pytest *)",
+        "Bash(scripts/paperforge/run_remote.sh *)",
+        "Bash(bash scripts/paperforge/run_remote.sh *)",
+        "Bash(pdflatex *)", "Bash(shasum *)",
+    ]
+    allows += _MCP_ALLOW
+    return {
+        "permissions": {
+            "deny": denies,
+            "allow": allows,
+            "additionalDirectories": [str(dr / d) for d in _EDIT_ALLOWED_DIRS],
+        },
+        # G1/C72: a bare clone would re-expose the USER-global graphify skill
+        "skillOverrides": {"graphify": "off"},
+        # MUST be explicit (Design 3): survives any future CC memory rule
+        "autoMemoryDirectory": str(dr / "automem"),
+    }
+
+
+def _write_settings_file(clone: Path, obj: dict) -> None:
+    # pilot parity: 2-space indent, NO trailing newline
+    d = clone / ".claude"
+    d.mkdir(parents=True, exist_ok=True)
+    atomic.atomic_write_text(d / "settings.local.json",
+                             json.dumps(obj, indent=2, ensure_ascii=False))
+
+
+def _write_lane_settings(repo: str, main_root: Path, clone: Path, dr: Path,
+                         slug: str) -> None:
+    """The new capsule carries the Read denies of every EXISTING lane
+    (called before its own meta.json lands, so its own trio is excluded)."""
+    siblings = [m["slug"] for m in _iter_lane_metas(repo)
+                if isinstance(m.get("slug"), str) and m["slug"] != slug]
+    _write_settings_file(clone, _settings_obj(repo, main_root, clone, dr,
+                                              siblings))
+
+
+def _update_sibling_settings(repo: str, new_slug: str) -> None:
+    """item 13b TWO-WAY half 2: every existing tool-created lane gains the
+    new lane's denies (rebuild from the same deterministic template).
+    Hand-made capsules (pilot A/B: no source_repo in meta) are NEVER
+    rewritten."""
+    metas = _iter_lane_metas(repo)
+    all_slugs = sorted({m["slug"] for m in metas
+                        if isinstance(m.get("slug"), str)} | {new_slug})
+    for m in metas:
+        s = m.get("slug")
+        if not isinstance(s, str) or s == new_slug or not m.get("source_repo"):
+            continue
+        cl = Path(m.get("clone_path") or clone_dir(repo, s))
+        dr = Path(m.get("data_root") or lane_data_root(repo, s))
+        _write_settings_file(
+            cl, _settings_obj(repo, Path(m["source_repo"]), cl, dr,
+                              [x for x in all_slugs if x != s]))
+
+
+def _write_lane_local_md(clone: Path, dr: Path, slug: str, base: str) -> None:
+    """Design 9/G3 + ek-11: the plain-file routing note (loads from cwd,
+    C75). NO skills directory is ever created (C102/C104)."""
+    (clone / "CLAUDE.local.md").write_text(
+        _LOCAL_MD.format(slug=slug, base8=base[:8], dr=dr), encoding="utf-8")
+
+
+def _write_clone_flag(clone: Path) -> None:
+    """Design 8.1b: the clone is one of the TWO files that may carry the
+    flag (never the global config.json). Pilot parity: indent 2, no trailing
+    newline."""
+    d = clone / ".claude"
+    d.mkdir(parents=True, exist_ok=True)
+    atomic.atomic_write_text(d / "continuity.json",
+                             json.dumps({"lanes_enabled": True}, indent=2))
 
 
 # ------------------------------------------------------------------- cli
@@ -305,13 +480,7 @@ def _cmd_list(cfg) -> int:
     _, layer = config.lanes_status(cfg, cwd=Path.cwd())
     print(f"lanes_enabled: true (layer: {layer})")
     repo = Path(project.resolve_root(Path.cwd())).name
-    base = paths.continuity_home() / "lanes" / repo
-    rows = []
-    if base.is_dir():
-        for child in sorted(base.iterdir()):
-            meta = _read_meta(child / "meta.json")
-            if meta is not None:
-                rows.append(meta)
+    rows = _iter_lane_metas(repo)
     if not rows:
         print(f"no lanes for {repo}")
         return 0
