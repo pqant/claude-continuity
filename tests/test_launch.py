@@ -369,3 +369,99 @@ def test_default_launch_not_unattended(work_env):
     assert r.returncode == 0
     assert "--dangerously-skip-permissions" not in \
         work_env.log.read_text(encoding="utf-8")
+
+
+# --- per-session env strip (pilot decision (a), audit 2026-12-05) --------------
+# A `cc-continuity launch` invoked INSIDE a live CC session (agent pane, Bash
+# tool) carries the parent's CLAUDE_CODE_SESSION_ID/CLAUDE_CODE_CHILD_SESSION.
+# Baking them made the pane's claude adopt the parent's session id (no jsonl
+# of its own) and act as a child session (no MCP spawn, C103).
+
+
+def test_env_prefix_never_bakes_per_session_vars(monkeypatch):
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "parent-session-id")
+    monkeypatch.setenv("CLAUDE_CODE_CHILD_SESSION", "1")
+    monkeypatch.setenv("ANTHROPIC_MODEL", "qwen3.8-27b")
+    pairs = launch._env_prefix("myproj-002")
+    # explicit unsets come first, then the baked pairs
+    assert pairs[:4] == ["-u", "CLAUDE_CODE_SESSION_ID",
+                         "-u", "CLAUDE_CODE_CHILD_SESSION"]
+    assert "CLAUDE_CODE_SESSION_ID=parent-session-id" not in pairs
+    assert "CLAUDE_CODE_CHILD_SESSION=1" not in pairs
+    assert "CC_CONTINUITY_NAME=myproj-002" in pairs
+    assert "ANTHROPIC_MODEL=qwen3.8-27b" in pairs  # real config still baked
+
+
+def test_exec_tmux_pane_cmd_unsets_parent_session_env(work_env):
+    e = dict(work_env.env)
+    e["CLAUDE_CODE_SESSION_ID"] = "parent-session-id"
+    e["CLAUDE_CODE_CHILD_SESSION"] = "1"
+    r = subprocess.run(
+        [sys.executable, "-m", "cc_continuity", "launch", "myproj"],
+        cwd=work_env.repo, env=e, capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0
+    text = work_env.log.read_text(encoding="utf-8")
+    assert "-u CLAUDE_CODE_SESSION_ID" in text
+    assert "-u CLAUDE_CODE_CHILD_SESSION" in text
+    assert "CLAUDE_CODE_SESSION_ID=parent-session-id" not in text
+    assert "CLAUDE_CODE_CHILD_SESSION=1" not in text
+
+
+def test_exec_inside_cc_session_writes_own_jsonl(tmp_path, monkeypatch):
+    # Behavioral gate (decision (a) test 1, "CC ici launch kendi jsonl'ini
+    # yazar"): fake claude writes its transcript to $CLAUDE_CODE_SESSION_ID
+    # .jsonl when the env names a session (CC's real keying), else own.jsonl.
+    # Launched with the parent's session env set, the pane session must still
+    # key itself: own.jsonl appears, parent-session-id.jsonl must not.
+    home = tmp_path / "home"
+    home.mkdir()
+    repo = tmp_path / "myproj"
+    repo.mkdir()
+    subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+    jdir = tmp_path / "jsonl"
+    jdir.mkdir()
+    fake_claude = tmp_path / "fake-claude"
+    fake_claude.write_text(
+        "#!/bin/sh\n"
+        'if [ -n "${CLAUDE_CODE_SESSION_ID:-}" ]; then\n'
+        '  f="$CLAUDE_CODE_SESSION_ID.jsonl"\n'
+        "else\n"
+        "  f=own.jsonl\n"
+        "fi\n"
+        'printf "child=%s\\n" "${CLAUDE_CODE_CHILD_SESSION:-no}" '
+        '> "${FAKE_JSONL_DIR:?}/$f"\n'
+        "exit 0\n", encoding="utf-8")
+    os.chmod(fake_claude, 0o755)
+    # fake tmux that ACTUALLY runs the pane command on new-session
+    fake_tmux = tmp_path / "fake-tmux"
+    fake_tmux.write_text(
+        "#!/bin/sh\n"
+        'cmd=""\n'
+        'for a in "$@"; do cmd="$a"; done\n'
+        'if [ "$1" = "new-session" ]; then sh -c "$cmd"; fi\n'
+        "exit 0\n", encoding="utf-8")
+    os.chmod(fake_tmux, 0o755)
+    monkeypatch.setenv("HOME", str(home))
+    e = dict(os.environ)
+    e.update({
+        "CC_CONTINUITY_CLAUDE_BIN": str(fake_claude),
+        "CC_CONTINUITY_TMUX_BIN": str(fake_tmux),
+        "FAKE_JSONL_DIR": str(jdir),
+        "CC_CONTINUITY_FORCE_INTERACTIVE": "1",
+        # the live-CC parent env the pane must not inherit:
+        "CLAUDE_CODE_SESSION_ID": "parent-session-id",
+        "CLAUDE_CODE_CHILD_SESSION": "1",
+    })
+    for k in ("TMUX", "TMUX_PANE", "CC_CONTINUITY_NAME",
+              "CC_CONTINUITY_NO_TMUX"):
+        e.pop(k, None)
+    e["PYTHONPATH"] = str(Path(__file__).resolve().parents[1])
+    r = subprocess.run([sys.executable, "-m", "cc_continuity", "launch",
+                        "myproj"], cwd=repo, env=e, capture_output=True,
+                       text=True, timeout=60)
+    assert r.returncode == 0, r.stderr
+    own = jdir / "own.jsonl"
+    assert own.is_file(), "pane session never wrote its own jsonl"
+    assert own.read_text(encoding="utf-8") == "child=no\n"
+    assert not (jdir / "parent-session-id.jsonl").exists(), \
+        "pane session adopted the parent's session id"

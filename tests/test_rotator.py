@@ -1259,6 +1259,10 @@ def test_paneless_spawn_happy_path(fake_tmux, cc_home, tmp_path, monkeypatch):
     assert "command claude" in cmd
     assert "-n spike-repo-002" in cmd
     assert "CONTINUITY RESUME cp-001" in cmd
+    # success-path evidence (reviewer 2026-12-05: "the success path logs
+    # nothing" - the per-session jsonl audit needs a PROOF line):
+    ev = (cc_home / "logs" / "events.log").read_text(encoding="utf-8")
+    assert "paneless spawn: new-session created" in ev
 
 
 def test_paneless_spawn_defers_when_no_claim(fake_tmux, cc_home, tmp_path,
@@ -1303,6 +1307,30 @@ def test_paneless_spawn_unattended_adds_skip_permissions(
     assert outcome == "deferred"  # no claim; we only inspect the cmd
     ns = next(c for c in _calls(fake_tmux) if c[0] == "new-session")
     assert "--dangerously-skip-permissions" in ns[6]
+
+
+def test_paneless_spawn_strips_parent_session_env(fake_tmux, cc_home,
+                                                  tmp_path, monkeypatch):
+    # Decision (a) test 2: the paneless successor spawn shares _env_prefix
+    # with launch. A rotator running inside a live CC session (or with a
+    # poisoned tmux server env) must hand the successor an UNSET per-session
+    # env, never the parent's baked values.
+    d = _rotating(cc_home, tmp_path)
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "parent-session-id")
+    monkeypatch.setenv("CLAUDE_CODE_CHILD_SESSION", "1")
+    monkeypatch.setattr(rotator, "CLAIM_WAIT_S", 0.3)
+    monkeypatch.setattr(rotator, "POLL_S", 0.02)
+    monkeypatch.delenv("CC_CONTINUITY_CLAUDE_BIN", raising=False)
+    outcome, _info = rotator.spawn_successor_detached(d["key"], d["nnn"],
+                                                      d["sid"], d["cfg"],
+                                                      d["rid"])
+    assert outcome == "deferred"  # no claim; we only inspect the cmd
+    ns = next(c for c in _calls(fake_tmux) if c[0] == "new-session")
+    cmd = ns[6]
+    assert "-u CLAUDE_CODE_SESSION_ID" in cmd
+    assert "-u CLAUDE_CODE_CHILD_SESSION" in cmd
+    assert "CLAUDE_CODE_SESSION_ID=parent-session-id" not in cmd
+    assert "CLAUDE_CODE_CHILD_SESSION=1" not in cmd
 
 
 def test_complete_uses_claimed_successor_name(cc_home, tmp_path, monkeypatch):

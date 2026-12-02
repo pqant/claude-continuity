@@ -114,19 +114,37 @@ import sys
 from . import config
 
 ENV_PREFIX_PARTS = ("ANTHROPIC", "CLAUDE")  # env var name prefixes to bake in
+# Per-session identifiers CC sets in every child it spawns (hooks, Bash
+# tool). A `cc-continuity launch` run INSIDE a live CC session sees them in
+# os.environ; they must NEVER reach the pane command: a claude that
+# inherits the parent's CLAUDE_CODE_SESSION_ID writes its transcript under
+# the PARENT's id (the session never gets its own jsonl; pilot audit
+# 2026-12-05: 111/271 main-chain sessions missing), and
+# CLAUDE_CODE_CHILD_SESSION=1 makes it behave as a child session (no MCP
+# spawn, pilot C103). They are never baked and explicitly `env -u` unset in
+# the pane, which also neutralizes a stale value inherited from the tmux
+# server environment (every pane inherits the server's captured env).
+ENV_PREFIX_STRIP = ("CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_CHILD_SESSION")
 
 
 def _env_prefix(name: str | None) -> list[str]:
-    """`env KEY=VAL …` pairs for the tmux command (P7-D9b).
+    """`env -u KEY … KEY=VAL …` args for the tmux command (P7-D9b).
 
     A long-running tmux server hands its STALE env to new sessions; baking
     the current process's ANTHROPIC_*/CLAUDE_* vars into the command makes
-    the pane independent of the server's age.
+    the pane independent of the server's age. The per-session identifiers
+    in ENV_PREFIX_STRIP are the exception: they describe the CALLING
+    session, so they are unset in the pane instead of baked (per-session
+    strip, pilot decision (a)).
     """
     pairs: list[str] = []
+    for k in ENV_PREFIX_STRIP:
+        pairs += ["-u", k]
     if name:
         pairs.append(f"CC_CONTINUITY_NAME={shlex.quote(name)}")
     for k, v in os.environ.items():
+        if k in ENV_PREFIX_STRIP:
+            continue
         if v and any(k == p or k.startswith(p + "_")
                      for p in ENV_PREFIX_PARTS) and k != "CC_CONTINUITY_NAME":
             pairs.append(f"{k}={shlex.quote(v)}")
