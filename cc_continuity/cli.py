@@ -319,6 +319,18 @@ def build_parser() -> argparse.ArgumentParser:
                               help="zsh wrapper backend (Appendix D)")
     p_launch.add_argument("claude_args", nargs=argparse.REMAINDER,
                           help="arguments forwarded to claude")
+
+    p_lane = sub.add_parser(
+        "lane", help="lane capsules (opt-in: requires lanes_enabled)")
+    lane_sub = p_lane.add_subparsers(dest="lane_action")
+    p_lane_add = lane_sub.add_parser(
+        "add", help="create a lane capsule for <slug> in this repo")
+    p_lane_add.add_argument("slug",
+                            help="article slug: [a-z0-9-], <=22 chars, "
+                                 "ends in a letter")
+    p_lane_add.add_argument("--base", default=None,
+                            help="base sha (default: HEAD)")
+    lane_sub.add_parser("list", help="list lanes of this repo")
     return parser
 
 
@@ -1906,6 +1918,14 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     return 0 if all(c.ok for c in checks) else 1
 
 
+# -------------------------------------------------------------------- lane
+
+
+def cmd_lane(args: argparse.Namespace) -> int:
+    from . import lane
+    return lane.cmd_lane(args)
+
+
 # ------------------------------------------------------------------- main
 
 
@@ -1989,6 +2009,8 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_power_plug(args)
     if args.command == "daemon":
         return cmd_daemon(args)
+    if args.command == "lane":
+        return cmd_lane(args)
     return 2
 
 
