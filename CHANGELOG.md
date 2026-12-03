@@ -2,6 +2,12 @@
 
 All notable changes to cc-continuity are documented here.
 
+## [Unreleased]
+
+### Added
+
+- Lane capsules (opt-in, off by default): `cc-continuity lane add/list/suspend/resume/sync` create per-article capsules for one repo. A capsule is a local git clone pinned to the base commit with a directory-default-deny sparse checkout (the code side, branch `lane/<slug>`), plus a data root under `~/.claude-continuity/lanes/<repo>/<slug>/` that receives every article-state write (notes, artifacts, transcript copies, memories) and carries its own `work/` git repo. The feature opens only through the fail-closed, project-scoped `lanes_enabled` flag (real boolean `true` in the project's `.claude/continuity.json`) and has two kill switches (`CC_CONTINUITY_LANES=0` for new sessions, the `~/.claude-continuity/LANES_OFF` file for running ones); with the flag off the behavior is byte-identical to the pre-lane build and `lane` subcommands print a single refusal line. Sealed behaviors: the SessionEnd hook copies the raw transcript into the lane's `transcripts/` dir (payload `transcript_path` first, canonical fallback, atomic replace), a PreToolUse guard rejects claude-mem search calls that do not address the lane's own bucket (`<repo>-<slug>`), `lane resume` walks the Design 4.3 ladder and always reopens by session id (restoring the data-root copy to the exact canonical path when needed, and saying so explicitly before falling back to the handoff), and `lane sync` is the only code sync (fetch + `merge --ff-only`, sparse re-applied, recorded in `meta.json`). Lane launches and paneless rotation successors purge only the claude-mem keys from the MCP needs-auth cache: other servers' entries carry over verbatim, a missing file is never created, and unparseable content is left untouched. `doctor` prints the effective flag and its layer and warns while `cleanupPeriodDays` under the retention horizon or a flipped claude-mem project name source could lose lane data. Usage and the isolation matrix live in the README's Lanes section.
+
 ## [0.3.89] - 2026-12-01
 
 ### Fixed
