@@ -152,6 +152,44 @@ def run_doctor(home: Path, runner=subprocess.run,
     else:
         add("lanes", True, f"lanes_enabled={lane_val} ({lane_layer})")
 
+    # 6c: lane health (build B6, Design 4.1 + 4.5) - READ-ONLY, and only
+    # while the flag is ON (8.2: flag OFF skips the lane checks). "While
+    # lanes exist" = at least one meta.json under the data root. Both are
+    # warnings, never failures: cleanupPeriodDays is the operator's own CC
+    # USER setting (cc-continuity must never flip it, 8.4) and the
+    # name-source is claude-mem's env - doctor only READS (4.5).
+    if lane_val:
+        lanes_exist = False
+        try:
+            lanes_exist = any(
+                sub.is_dir() and (sub / "meta.json").is_file()
+                for repo_dir in (store / "lanes").glob("*/")
+                for sub in repo_dir.iterdir())
+        except OSError:
+            pass
+        if lanes_exist:
+            cc_settings = _safe_json(home / ".claude" / "settings.json")
+            days = (cc_settings.get("cleanupPeriodDays")
+                    if isinstance(cc_settings, dict) else None)
+            if isinstance(days, int) and not isinstance(days, bool) \
+                    and days >= 3650:
+                add("lanes.transcripts", True,
+                    f"cleanupPeriodDays={days}")
+            else:
+                add("lanes.transcripts", False,
+                    f"cleanupPeriodDays={days!r} in ~/.claude/settings.json"
+                    " - transcripts can be swept before the 9-12 month "
+                    "horizon (Design 4.1); the operator sets 3650, "
+                    "cc-continuity never writes it", warning=True)
+            mode = os.environ.get("CLAUDE_MEM_PROJECT_NAME_SOURCE", "")
+            if mode and mode != "path":
+                add("lanes.name-source", False,
+                    f"CLAUDE_MEM_PROJECT_NAME_SOURCE={mode!r} - only unset "
+                    "or 'path' is safe (Design 4.5): a git-remote flip maps "
+                    "every clone into the main bucket", warning=True)
+            else:
+                add("lanes.name-source", True, mode or "unset (path)")
+
     # 6a: config-sanity (issue #36): the rotation gate order plus window
     #     and endpoint plausibility. Warn-only — the values are the user's
     #     call, but an inverted gate must not pass silently.
