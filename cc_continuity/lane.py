@@ -648,6 +648,59 @@ def lane_session_end_copy(meta: dict, sid: str,
             "size": copy.stat().st_size}
 
 
+#: Design 8.4 SINGLE EXCEPTION to the "never touch anything global" rule:
+#: CC 2.1.209's user-level ``~/.claude/mcp-needs-auth-cache.json``. A
+#: claude-mem entry there makes EVERY later session skip the server spawn
+#: (C101, appendix R28) and the marking is intermittent (C104), so a lane
+#: launch pre-clears ONLY the claude-mem key - a wholesale ``{}`` wipe is
+#: FORBIDDEN (it would delete other MCP servers' legitimate OAuth
+#: registrations, C103's one-file-one-server rule).
+MCP_NEEDS_AUTH_CACHE_RELPATH = Path(".claude") / "mcp-needs-auth-cache.json"
+CLAUDE_MEM_CACHE_MARK = "claude-mem"
+
+
+def needs_auth_cache_path() -> Path:
+    return Path.home() / MCP_NEEDS_AUTH_CACHE_RELPATH
+
+
+def purge_needs_auth_cache(cache: Path | None = None) -> dict:
+    """Remove ONLY the claude-mem entries from the needs-auth cache
+    (observed key form ``plugin:claude-mem:mcp-search``, C103). Missing
+    file = nothing to do, never created. Unreadable / non-object content is
+    LEFT UNTOUCHED - cc-continuity does not guess at CC's file. When no
+    claude-mem key exists the file is not rewritten at all (byte-identical
+    no-op). Atomic tmp+replace; other servers' entries are carried over
+    verbatim."""
+    path = needs_auth_cache_path() if cache is None else Path(cache)
+    if not path.is_file():
+        return {"purged": False, "removed": [], "kept": []}
+    try:
+        obj = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {"purged": False, "removed": [], "kept": [],
+                "note": "cache unreadable - left untouched"}
+    if not isinstance(obj, dict):
+        return {"purged": False, "removed": [], "kept": [],
+                "note": "cache is not an object - left untouched"}
+    removed = sorted(k for k in obj if CLAUDE_MEM_CACHE_MARK in k.lower())
+    if not removed:
+        return {"purged": False, "removed": [], "kept": sorted(obj)}
+    remaining = {k: v for k, v in obj.items()
+                 if CLAUDE_MEM_CACHE_MARK not in k.lower()}
+    tmp = path.with_name(path.name + ".cc-tmp")
+    try:
+        tmp.write_text(json.dumps(remaining, separators=(",", ":")),
+                       encoding="utf-8")
+        os.replace(tmp, path)
+    except OSError:
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+        raise
+    return {"purged": True, "removed": removed, "kept": sorted(remaining)}
+
+
 def lane_pre_tool_guard(meta: dict, tool_name: object,
                         tool_input: dict) -> dict | None:
     """Item 12c (test T8): inside a lane dir a claude-mem SEARCH call is
