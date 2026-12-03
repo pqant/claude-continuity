@@ -82,13 +82,16 @@ def _lane_session_end(ctx: HookContext) -> None:
     still ends cleanly.
     """
     try:
-        if not config.lanes_enabled(ctx.cfg):
-            return
         cwd = ctx.payload.get("cwd")
         sid = ctx.payload.get("session_id")
         if not isinstance(cwd, str) or not cwd:
             return
         if not isinstance(sid, str) or not sid:
+            return
+        # The project layer is resolved for the PAYLOAD cwd (in production
+        # the hook's process cwd equals the session cwd; the explicit pass
+        # makes the gate independent of where the hook was invoked from).
+        if not config.lanes_status(ctx.cfg, cwd=cwd)[0]:
             return
         from .. import lane  # lazy: T1 - flag OFF never imports the module
         meta = lane.lane_meta(cwd)

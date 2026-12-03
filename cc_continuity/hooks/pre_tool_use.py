@@ -41,10 +41,13 @@ def _lane_guard(ctx: HookContext) -> dict | None:
     session) - the permanent settings.local.json deny of the six tools
     remains the outer fail-safe while the template keeps them DENIED."""
     try:
-        if not config.lanes_enabled(ctx.cfg):
-            return None
         cwd = ctx.payload.get("cwd")
         if not isinstance(cwd, str) or not cwd:
+            return None
+        # Project layer resolved for the PAYLOAD cwd (the hook's process cwd
+        # equals the session cwd in production; the explicit pass keeps the
+        # gate independent of where the hook was invoked from).
+        if not config.lanes_status(ctx.cfg, cwd=cwd)[0]:
             return None
         from .. import lane  # lazy: T1 - flag OFF never imports the module
         meta = lane.lane_meta(cwd)
