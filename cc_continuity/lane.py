@@ -579,6 +579,101 @@ def lane_sync(cwd: str | Path, slug: str, *, runner=subprocess.run) -> dict:
     return {"old": old, "new": new}
 
 
+# ------------------------------------------------------------- hook seams
+# Reached ONLY from cc_continuity/hooks/* behind config.lanes_enabled() +
+# the dir-is-lane test (T1: with the flag OFF this module is never even
+# imported by a hook). Both functions stay side-effect-cheap and raise
+# nothing the hook wrapper cannot swallow - a hook must never break a
+# Claude Code session (PRD §9 contract).
+
+#: The six claude-mem search tools of the pilot deny set (K9). They return
+#: to the allow set only through the item-12c seal below: a lane session may
+#: search ITS OWN bucket, nothing else (the parent bucket is article 1's
+#: content and lanes never read it).
+CLAUDE_MEM_SEARCH_TOOLS = frozenset({
+    "mcp__plugin_claude-mem_mcp-search__search",
+    "mcp__plugin_claude-mem_mcp-search__timeline",
+    "mcp__plugin_claude-mem_mcp-search__get_observations",
+    "mcp__plugin_claude-mem_mcp-search__get_tool_uses",
+    "mcp__plugin_claude-mem_mcp-search__dumb_search",
+    "mcp__plugin_claude-mem_mcp-search__important_workflow",
+})
+
+
+def lane_bucket(meta: dict) -> str | None:
+    """The claude-mem bucket = THE CLONE DIR NAME (Design 1, C65/C66: HUD,
+    cc-continuity slug and claude-mem bucket are one and the same string)."""
+    name = Path(meta.get("clone_path") or "").name
+    if name:
+        return name
+    repo, slug = meta.get("repo"), meta.get("slug")
+    if isinstance(repo, str) and isinstance(slug, str) and repo and slug:
+        return f"{repo}-{slug}"
+    return None
+
+
+def lane_session_end_copy(meta: dict, sid: str,
+                          src: str | Path | None = None) -> dict:
+    """Design 4.2 (test T3): at EVERY session close the RAW `.jsonl` is
+    copied to ``<data-root>/transcripts/<sid>.jsonl`` - md/html exports are
+    UNUSABLE for resume (5MB cap, C55). ``src`` (the payload's
+    ``transcript_path``) wins when it names an EXISTING file; otherwise CC's
+    own canonical location for the capsule is the source (the payload path
+    can name a file that was already swept - the copy must not silently
+    no-op then). Atomic: tmp file + replace, so a half-written copy can
+    never masquerade as a full transcript (C64 single-holder rule). Missing
+    source = reported, never raised."""
+    copy = _copy_transcript(meta, sid)
+    if not isinstance(sid, str) or not sid:
+        return {"copied": False, "to": str(copy)}
+    candidates = []
+    if isinstance(src, (str, Path)) and str(src):
+        candidates.append(Path(src))
+    candidates.append(_canonical_transcript(meta, sid))
+    source = next((c for c in candidates if c.is_file()), None)
+    if source is None:
+        return {"copied": False, "to": str(copy)}
+    copy.parent.mkdir(parents=True, exist_ok=True)
+    tmp = copy.with_name(copy.name + ".tmp")
+    try:
+        shutil.copyfile(source, tmp)
+        os.replace(tmp, copy)
+    except OSError:
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+        raise
+    return {"copied": True, "to": str(copy),
+            "size": copy.stat().st_size}
+
+
+def lane_pre_tool_guard(meta: dict, tool_name: object,
+                        tool_input: dict) -> dict | None:
+    """Item 12c (test T8): inside a lane dir a claude-mem SEARCH call is
+    rejected unless it is scoped to the lane's own bucket - ``project``
+    missing, a wrong bucket or a non-string value all deny (K9 seal). The
+    PreToolUse deny shape matches the rotation gate (systemMessage carries
+    the visible explanation, not a red error; the model acts on the brief
+    reason). Non-search tools return None untouched."""
+    if not isinstance(tool_name, str) or tool_name not in CLAUDE_MEM_SEARCH_TOOLS:
+        return None
+    bucket = lane_bucket(meta)
+    project = tool_input.get("project") if isinstance(tool_input, dict) else None
+    if isinstance(project, str) and bucket and project == bucket:
+        return None
+    found = repr(project) if project is not None else "missing"
+    reason = (f"lane seal (item 12c): claude-mem search tool "
+              f"'{tool_name.rsplit('__', 1)[-1]}' must pass "
+              f"project={bucket!r} (got {found}) - a lane session searches "
+              f"only its own bucket")
+    return {"systemMessage": reason,
+            "hookSpecificOutput": {
+                "hookEventName": "PreToolUse",
+                "permissionDecision": "deny",
+                "permissionDecisionReason": reason}}
+
+
 # ------------------------------------------------------------------- cli
 
 
