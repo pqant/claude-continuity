@@ -341,19 +341,31 @@ def _iter_lane_metas(repo: str) -> list[dict]:
 
 
 def _cc_projects_name(abs_root: Path) -> str:
-    """The CC transcripts dir name for a root (``/a/b`` -> ``-a-b``)."""
-    return str(abs_root).replace("/", "-")
+    """The CC transcripts dir name for a root (``/a/b`` -> ``-a-b``; a
+    dotted segment keeps a dash too, never the dot). Measured on the pinned
+    2.1.209: CC itself writes the capsule's transcripts into the double-dash
+    form (``...--cc-lanes-...``) - CC maps BOTH '/' and '.' to '-'. The dot
+    used to be dropped here, so every canonical lookup (suspend copy, resume
+    ladder, SessionEnd fallback) read a PHANTOM single-dash dir that only
+    our own copies ever filled (cp-316 BULGU 3; same rule as
+    watchdog.transcript_slug, verified; measured evidence in the acceptance
+    log accept-C-20261206)."""
+    return str(abs_root).replace("/", "-").replace(".", "-")
 
 
 def _lane_read_denies(repo: str, slug: str) -> list[str]:
-    """Per-sibling Read denies (item 13b): clone + data root + CC project
-    dir. Written with the pilot's byte-exact double-slash absolute form."""
+    """Per-sibling Read denies (item 13b): the FOUR dirs a sibling owns -
+    clone + data root + cc-continuity project bucket + the sibling's CC
+    transcripts dir (Design 13b counted four; the cp-316 review caught the
+    code carrying only three). Written with the pilot's byte-exact
+    double-slash absolute form."""
     cl = clone_dir(repo, slug)
     dr = lane_data_root(repo, slug)
     return [
         f"Read(//{cl}/**)",
         f"Read(//{dr}/**)",
         f"Read(//{paths.projects_dir()}/{project.project_key_for_root(cl)}/**)",
+        f"Read(//{Path.home() / '.claude' / 'projects' / _cc_projects_name(cl)}/**)",
     ]
 
 

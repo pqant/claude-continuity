@@ -28,7 +28,8 @@ def test_settings_matches_pilot_template(lane_env, src):  # noqa: F811
     assert deny[0] == f"Edit(//{cl}/**)"                 # capsule read-only
     assert deny[1] == f"Edit(//{src}/**)"                # main checkout
     assert deny[2] == f"Read(//{src}/**)"                # item 13
-    cc_proj = str(src).replace("/", "-")
+    # measured CC rule (2.1.209): '/' AND '.' both map to '-'
+    cc_proj = str(src).replace("/", "-").replace(".", "-")
     assert deny[3] == (f"Read(//{Path.home() / '.claude' / 'projects' / cc_proj}/**)")
     assert deny[4] == f"Read(//{paths.projects_dir()}/{project.project_key_for_root(src)}/**)"
     tail = deny[-10:]
