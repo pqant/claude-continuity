@@ -87,6 +87,9 @@ def test_local_md_routes_everything(lane_env):
     assert f"--output-dir {dr}/artifacts" in text
     assert "NO skills directory" in text
     assert "NEVER write docs/local_mem/ here" in text
+    # reviewer (cp-312, (e)): the Qdrant corpus is a SHARED tool - a lane
+    # must never index it (main chain owns corpus writes)
+    assert "Qdrant" in text and "index_corpus" in text
     assert "git show" in text and "git log -p" in text
 
 

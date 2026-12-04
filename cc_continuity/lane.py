@@ -130,6 +130,7 @@ _LOCAL_MD = """# Lane capsule routing (lane {slug}, base-sha {base8})
   - session dump (lane-save): whenever a session summary/dump is asked for (the former compact-save skill), write the FULL session dump as a new markdown file {dr}/local_mem/{{TIMESTAMP}}.md (YYYYMMDD-HHMMSS naming) BEFORE the context is trimmed; this lane has NO skills directory - this routing line is the only mechanism (round 14-ek-11); NEVER write docs/local_mem/ here
   - article text + experiment code + data -> {dr}/work/ (its own git repo); EVERY git command for that repo must carry `-C {dr}/work`
 - Pipeline runs must pass `--output-dir {dr}/artifacts`.
+- The Qdrant corpus is a SHARED tool: never run `index_corpus*` (corpus indexing) from inside the lane - corpus writes belong to the main chain.
 - Do not read article paths from git history with `git show` / `git log -p` (article-1 state lives there; reading it is out of scope).
 """
 
