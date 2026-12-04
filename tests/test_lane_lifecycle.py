@@ -78,6 +78,96 @@ def test_suspend_without_any_session_errors(lane_env, tmp_path, monkeypatch):
         lane.lane_suspend(Path.cwd(), "alpha")
 
 
+# ------------------------------------------------------- live-pid guard
+
+
+def _runner_live(calls, pids, cwd_lines):
+    """pgrep/lsof are scripted; every other command runs for real."""
+    import subprocess
+
+    def runner(cmd, **kw):
+        calls.append((cmd, kw))
+        if cmd[0] in ("pgrep", "lsof", "claude"):
+            class R:
+                returncode = 0
+                stdout = ""
+            r = R()
+            if cmd[0] == "pgrep":
+                r.stdout = "\n".join(pids) + ("\n" if pids else "")
+            elif cmd[0] == "lsof":
+                r.stdout = ("COMMAND PID USER FD TYPE DEVICE SIZE/OFF NODE "
+                            "NAME\n" + "\n".join(cwd_lines) + "\n")
+            return r
+        return subprocess.run(cmd, **kw)
+    return runner
+
+
+def _cwd_line(pid, cwd):
+    return f"claude {pid} eralp cwd DIR 0x186e38340 0 0 {cwd}"
+
+
+def test_resume_refused_when_live_claude_on_clone(lane_env, tmp_path,
+                                                  monkeypatch):
+    # reviewer (cp-312 fix 3): a second session on one lane = two CCs
+    # writing ONE jsonl; the pilot quiescence check (pgrep + lsof cwd) must
+    # refuse and print the pid instead.
+    monkeypatch.setenv("HOME", str(tmp_path / "fh"))
+    meta = lane.lane_add(Path.cwd(), "alpha")
+    _mk_session(meta, "s1")
+    canon = _canon(tmp_path / "fh", meta, "s1")
+    canon.parent.mkdir(parents=True, exist_ok=True)
+    canon.write_text("x\n", encoding="utf-8")
+    calls = []
+    runner = _runner_live(calls, ["4242"],
+                          [_cwd_line(4242, meta["clone_path"])])
+    with pytest.raises(lane.LaneError) as ei:
+        lane.lane_resume(Path.cwd(), "alpha", runner=runner)
+    assert "4242" in str(ei.value)
+    assert not any(c[0][0] == "claude" for c in calls)  # never spawned
+
+
+def test_resume_refused_when_live_claude_on_data_root(lane_env, tmp_path,
+                                                       monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path / "fh"))
+    meta = lane.lane_add(Path.cwd(), "alpha")
+    _mk_session(meta, "s1")
+    calls = []
+    runner = _runner_live(calls, ["4343"],
+                          [_cwd_line(4343, str(Path(meta["data_root"]) /
+                                               "artifacts"))])
+    with pytest.raises(lane.LaneError) as ei:
+        lane.lane_resume(Path.cwd(), "alpha", runner=runner)
+    assert "4343" in str(ei.value)
+
+
+def test_resume_passes_when_pids_are_elsewhere(lane_env, tmp_path,
+                                               monkeypatch):
+    # unrelated claude processes (any other cwd) must NOT block the resume
+    monkeypatch.setenv("HOME", str(tmp_path / "fh"))
+    meta = lane.lane_add(Path.cwd(), "alpha")
+    _mk_session(meta, "s1")
+    canon = _canon(tmp_path / "fh", meta, "s1")
+    canon.parent.mkdir(parents=True, exist_ok=True)
+    canon.write_text("x\n", encoding="utf-8")
+    calls = []
+    runner = _runner_live(calls, ["4444"],
+                          [_cwd_line(4444, "/opt/elsewhere")])
+    assert lane.lane_resume(Path.cwd(), "alpha", runner=runner) == 0
+    assert any(c[0][0] == "claude" and c[0][:2] == ["claude", "--resume"]
+               for c in calls)
+
+
+def test_add_refused_when_live_claude_on_capsule_paths(lane_env):
+    # guard fires before anything is created (reviewer: lane add included)
+    cl = lane.clone_dir("connector", "alpha")
+    calls = []
+    runner = _runner_live(calls, ["4545"], [_cwd_line(4545, str(cl))])
+    with pytest.raises(lane.LaneError) as ei:
+        lane.lane_add(Path.cwd(), "alpha", runner=runner)
+    assert "4545" in str(ei.value)
+    assert not cl.exists()  # refused before the clone was made
+
+
 # -------------------------------------------------------------- resume
 
 
@@ -111,7 +201,8 @@ def test_resume_restores_copy_to_exact_original_path(lane_env, tmp_path,
                             runner=_runner_ok(calls)) == 0
     assert _canon(tmp_path / "fh", meta, "s1").read_text(
         encoding="utf-8") == "from-copy\n"
-    assert [c for c, _ in calls] == [["claude", "--resume", "s1"]]
+    # the live-pid guard records its pgrep probe in calls first
+    assert [c for c, _ in calls if c[0] == "claude"] == [["claude", "--resume", "s1"]]
 
 
 def test_resume_all_gone_says_handoff(lane_env, tmp_path, monkeypatch,
