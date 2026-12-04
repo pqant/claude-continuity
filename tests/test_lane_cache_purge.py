@@ -99,10 +99,35 @@ def test_launch_seal_flag_off_untouched(lane_env, tmp_path, monkeypatch):
     assert path.read_bytes() == before
 
 
-def test_launch_seal_non_lane_dir_untouched(lane_env, src, tmp_path,
-                                            monkeypatch):
-    lane.lane_add(lane_env, "alpha")
-    # src carries lanes_enabled=true via lane_env, but src is NOT a lane dir
+def test_launch_seal_main_checkout_flag_on_purges(lane_env, src, tmp_path,
+                                                  monkeypatch):
+    # Reviewer rule (cp-312 fix 1): the lane session EXIT writes the poison
+    # entry; the return to article 1 launches on the MAIN checkout - the
+    # targeted purge must fire there too (flag-ON project, dir-is-lane false).
+    path = _cache(tmp_path, monkeypatch, {
+        CM_KEY: {"timestamp": 1, "id": "x"}, OTHER_KEY: {"timestamp": 2,
+                                                         "id": "y"}})
+    launch._lane_launch_seal(config.load_config(cwd=src), src)
+    assert json.loads(path.read_text(encoding="utf-8")) == {
+        OTHER_KEY: {"timestamp": 2, "id": "y"}}
+
+
+def test_launch_seal_main_no_mem_key_byte_identical(lane_env, src, tmp_path,
+                                                    monkeypatch):
+    # Design 8.6: with no claude-mem key the seal leaves the file's bytes
+    # exactly as they were (byte-identity for the flag-ON main checkout).
+    path = _cache(tmp_path, monkeypatch, {OTHER_KEY: {"timestamp": 2,
+                                                      "id": "y"}})
+    before = path.read_bytes()
+    launch._lane_launch_seal(config.load_config(cwd=src), src)
+    assert path.read_bytes() == before
+
+
+def test_launch_seal_other_project_flag_off_untouched(cc_home, src, tmp_path,
+                                                      monkeypatch):
+    # T6: a project that never opened the flag sees no cache change, main
+    # checkout included.
+    monkeypatch.setenv("CC_CONTINUITY_LANES_ROOT", str(tmp_path / "cc-lanes"))
     path = _cache(tmp_path, monkeypatch, {CM_KEY: {"timestamp": 1, "id": "x"}})
     before = path.read_bytes()
     launch._lane_launch_seal(config.load_config(cwd=src), src)
@@ -139,14 +164,30 @@ def test_rotator_seal_purges_and_logs(lane_env, cc_home, tmp_path,
     assert "needs-auth cache" in line
 
 
-def test_rotator_seal_flag_off_and_non_lane_untouched(lane_env, src, tmp_path,
-                                                      monkeypatch):
+def test_rotator_seal_main_successor_purges(lane_env, src, cc_home, tmp_path,
+                                            monkeypatch):
+    # Same hole, rotator side (cp-312 fix 1): a paneless successor of the
+    # MAIN chain on a flag-ON project must not spawn claude-mem poisoned.
+    path = _cache(tmp_path, monkeypatch, {
+        CM_KEY: {"timestamp": 1, "id": "x"}, OTHER_KEY: {"timestamp": 2,
+                                                         "id": "y"}})
+    rotator._lane_spawn_seal(config.load_config(cwd=src), src)
+    assert json.loads(path.read_text(encoding="utf-8")) == {
+        OTHER_KEY: {"timestamp": 2, "id": "y"}}
+    assert "needs-auth cache" in (cc_home / "logs" / "events.log").read_text(
+        encoding="utf-8")
+
+
+def test_rotator_seal_flag_off_untouched(lane_env, cc_home, tmp_path,
+                                         monkeypatch):
     clone = _capsule(lane_env)
     (clone / ".claude" / "continuity.json").unlink()
     path = _cache(tmp_path, monkeypatch, {CM_KEY: {"timestamp": 1, "id": "x"}})
     before = path.read_bytes()
     rotator._lane_spawn_seal(config.load_config(cwd=clone), clone)  # OFF+lane
-    rotator._lane_spawn_seal(config.load_config(cwd=src), src)      # ON+non-lane
+    # and a never-flagged dir (no project file above it): flag OFF -> no-op
+    rotator._lane_spawn_seal(config.load_config(cwd=clone.parent),
+                             clone.parent)
     assert path.read_bytes() == before
 
 

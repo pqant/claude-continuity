@@ -183,10 +183,43 @@ def test_b6_name_source_warns_then_ok(cc_home, proj, monkeypatch):
     assert c.ok and not c.warning
 
 
+def _cache_file(h, obj):
+    st = h / ".claude"
+    st.mkdir(parents=True, exist_ok=True)
+    (st / "mcp-needs-auth-cache.json").write_text(json.dumps(obj),
+                                                  encoding="utf-8")
+
+
+def test_b6_cache_warns_on_stale_claude_mem(cc_home, proj, monkeypatch):
+    # cp-312 fix 1 companion: a leftover claude-mem entry (a lane session
+    # exited while nothing purged) must be VISIBLE in doctor.
+    _flag(proj, True)
+    _mk_lane_meta(cc_home)
+    _cc_settings(cc_home, {"cleanupPeriodDays": 3650})
+    _cache_file(cc_home, {"plugin:claude-mem:mcp-search": {"timestamp": 1,
+                                                           "id": "x"}})
+    found = _named_checks(cc_home, proj, monkeypatch, ["lanes.cache"])
+    assert found and found[0].warning and "claude-mem" in found[0].detail
+
+
+def test_b6_cache_ok_when_clean_or_missing(cc_home, proj, monkeypatch):
+    _flag(proj, True)
+    _mk_lane_meta(cc_home)
+    _cc_settings(cc_home, {"cleanupPeriodDays": 3650})
+    found = _named_checks(cc_home, proj, monkeypatch, ["lanes.cache"])
+    assert found and found[0].ok  # missing file: clean
+    _cache_file(cc_home, {"mcp__other__server": {"timestamp": 2, "id": "y"}})
+    found = _named_checks(cc_home, proj, monkeypatch, ["lanes.cache"])
+    assert found and found[0].ok and not found[0].warning
+
+
 def test_b6_skipped_without_lanes(cc_home, proj, monkeypatch):
     _flag(proj, True)  # flag ON but no meta.json anywhere
+    _cache_file(cc_home, {"plugin:claude-mem:mcp-search": {"timestamp": 1,
+                                                           "id": "x"}})
     found = _named_checks(cc_home, proj, monkeypatch,
-                          ["lanes.transcripts", "lanes.name-source"])
+                          ["lanes.transcripts", "lanes.name-source",
+                           "lanes.cache"])
     assert found == []
 
 
@@ -194,7 +227,10 @@ def test_b6_skipped_flag_off(cc_home, proj, monkeypatch):
     # 8.2: with the flag OFF doctor skips the lane checks entirely
     _mk_lane_meta(cc_home)
     _cc_settings(cc_home, {"cleanupPeriodDays": 30})
+    _cache_file(cc_home, {"plugin:claude-mem:mcp-search": {"timestamp": 1,
+                                                           "id": "x"}})
     monkeypatch.setenv("CLAUDE_MEM_PROJECT_NAME_SOURCE", "git-remote")
     found = _named_checks(cc_home, proj, monkeypatch,
-                          ["lanes.transcripts", "lanes.name-source"])
+                          ["lanes.transcripts", "lanes.name-source",
+                           "lanes.cache"])
     assert found == []

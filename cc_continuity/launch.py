@@ -168,17 +168,23 @@ def _exec_claude(claude_bin: str, args: tuple, name: str | None) -> int:
 
 
 def _lane_launch_seal(cfg, cwd: Path) -> None:
-    """Design 8.4 SINGLE exception (build B5): before a launch INTO A LANE
-    dir, clear only the claude-mem entry of CC's
+    """Design 8.4 SINGLE exception (build B5, cp-312 extension): before a
+    launch INTO A LANE dir OR onto the MAIN CHECKOUT of a flag-ON project,
+    clear only the claude-mem entry of CC's
     ``~/.claude/mcp-needs-auth-cache.json`` - a stale entry makes every
     later session skip the server spawn entirely (C101; marking is
-    intermittent per C104, so the seal must run on every lane launch). The
-    operator's ``echo '{}' >`` CACHE SEAL stays valid for manual panes;
-    this is the tool-side equivalent WITHOUT the wholesale wipe (other
-    servers' OAuth registrations are carried over, C103). Gate first
-    (T1: flag OFF never imports the lane module); any failure NEVER
-    blocks the launch (the pane opens, the operator sees the seal line
-    only when something was actually cleared)."""
+    intermittent per C104). The reviewer rule (cp-312): the lane session's
+    EXIT is what writes the poison, and the return to article 1 launches on
+    the MAIN checkout - sealing only the lane dir hid the bug whenever the
+    operator pre-sealed by hand. With no claude-mem key the purge is a
+    byte-identical no-op, so Design 8.6 (flag-ON main checkout matches the
+    lane-less build) holds. The operator's ``echo '{}' >`` CACHE SEAL stays
+    valid for manual panes; this is the tool-side equivalent WITHOUT the
+    wholesale wipe (other servers' OAuth registrations are carried over,
+    C103). Gate first (T1: flag OFF never imports the lane module, other
+    projects never act); any failure NEVER blocks the launch (the pane
+    opens, the operator sees the seal line only when something was actually
+    cleared)."""
     try:
         # CC_CONTINUITY=0 kills everything (Design 8.2 kill-chain head).
         # The project layer is resolved for the TARGET dir (the operator's
@@ -187,8 +193,6 @@ def _lane_launch_seal(cfg, cwd: Path) -> None:
                 not config.lanes_status(cfg, cwd=str(cwd))[0]:
             return
         from . import lane  # lazy: T1 - flag OFF never imports the module
-        if lane.lane_meta(cwd) is None:
-            return
         res = lane.purge_needs_auth_cache()
         if res.get("removed"):
             print("cc-continuity: cleared claude-mem from "

@@ -189,6 +189,23 @@ def run_doctor(home: Path, runner=subprocess.run,
                     "every clone into the main bucket", warning=True)
             else:
                 add("lanes.name-source", True, mode or "unset (path)")
+            # cp-312 (reviewer): visibility for the C101 poison. The lane
+            # session's EXIT writes the claude-mem needs-auth entry; the
+            # launch/rotator seals purge it, but a stale leftover means a
+            # launch path never sealed - warn so it is never invisible.
+            from .lane import CLAUDE_MEM_CACHE_MARK
+            cache = _safe_json(home / ".claude"
+                               / "mcp-needs-auth-cache.json")
+            if isinstance(cache, dict) and any(
+                    CLAUDE_MEM_CACHE_MARK in str(k).lower()
+                    for k in cache):
+                add("lanes.cache", False,
+                    "~/.claude/mcp-needs-auth-cache.json still carries a "
+                    "claude-mem entry (C101): a session closed while "
+                    "nothing purged - lane and flag-ON main-chain launches "
+                    "clear it (Design 8.4 single exception)", warning=True)
+            else:
+                add("lanes.cache", True, "mcp-needs-auth-cache clean")
 
     # 6a: config-sanity (issue #36): the rotation gate order plus window
     #     and endpoint plausibility. Warn-only — the values are the user's

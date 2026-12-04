@@ -219,20 +219,22 @@ def _arm_retry(key: str, nnn: int, pane: str, session_id: str,
 
 
 def _lane_spawn_seal(cfg, root: Path) -> None:
-    """Design 8.4 SINGLE exception (build B5), rotator side: a paneless
-    successor that spawns INTO a lane dir must not inherit a stale
-    claude-mem needs-auth entry (C101 - the entry makes CC skip the server
-    spawn entirely). Targeted purge of the claude-mem key only; other
-    servers' entries are carried over (C103). Gate first (T1), never
-    raises - the seal must not turn a rotation into a failure."""
+    """Design 8.4 SINGLE exception (build B5, cp-312 extension), rotator
+    side: a paneless successor that spawns INTO a lane dir OR onto the MAIN
+    CHECKOUT of a flag-ON project must not inherit a stale claude-mem
+    needs-auth entry (C101 - the entry makes CC skip the server spawn
+    entirely; the poison is written by the lane session's EXIT, and a
+    main-chain rotation is the return path the reviewer flagged). Targeted
+    purge of the claude-mem key only - with no key the file keeps its bytes
+    (Design 8.6); other servers' entries are carried over (C103). Gate
+    first (T1), never raises - the seal must not turn a rotation into a
+    failure."""
     try:
         # Project layer resolved for the TARGET dir (the rotator process
         # cwd is arbitrary; the successor spawns into ``root``).
         if not config.lanes_status(cfg, cwd=str(root))[0]:
             return
         from . import lane  # lazy: T1 - flag OFF never imports the module
-        if lane.lane_meta(root) is None:
-            return
         res = lane.purge_needs_auth_cache()
         if res.get("removed"):
             log_event(f"rotator: cleared needs-auth cache entries "
