@@ -257,6 +257,59 @@ power-cycle of the box + a log digest relayed into the active session.
 Off by default; the health URL is yours to supply. Details:
 `docs/WATCHDOG.md`.
 
+## Lanes (opt-in)
+
+**Opt-in.** Lanes change nothing until you set `"lanes_enabled": true` in that
+project's `.claude/continuity.json`. The flag is project-scoped and fail-closed
+(only a real boolean `true` opens the feature, and cc-continuity never writes
+the flag into the global config, so it lives only in project files). With the
+flag off, behavior is byte-identical to the pre-lane build. Two kill switches
+let you stop it fast: the environment variable `CC_CONTINUITY_LANES=0` for new
+sessions, and the file `~/.claude-continuity/LANES_OFF`, which keeps even
+already-running sessions out of the lane code from their next hook call.
+
+A **lane** is one article capsule for a single repo: a local git clone of the
+repo with a directory-default-deny sparse checkout (the code side), plus a data
+root that receives every article-state write (notes, artifacts, transcript
+copies, memories). The clone never holds notes; the data root never holds code.
+Lanes let several article tasks run in parallel on one repo without touching
+the main checkout (a lane session is guarded by deny rules against it), without
+cross-talk between lanes, and without polluting the parent project's memory
+buckets.
+
+Run the commands inside the source repo:
+
+```bash
+cc-continuity lane add <slug>       # create the capsule at ~/.cc-lanes/<repo>/<repo>-<slug>
+cc-continuity lane list             # lanes of this repo + the effective flag layer
+cc-continuity lane suspend <slug>   # record the session id, copy the transcript
+cc-continuity lane resume <slug>    # reopen by id (transcript ladder, ends by id)
+cc-continuity lane sync <slug>      # explicit code sync (fetch + merge --ff-only)
+```
+
+A slug is lowercase `[a-z0-9-]`, at most 22 characters, and starts and ends
+with a letter. `lane add` pins the capsule to a base commit (`--base`, default
+HEAD) and there is no auto-sync: `lane sync` applies upstream commits only when
+you ask, and only when the capsule carries no clone-side commits to lose. Slugs
+are never reused after a collision; mint a fresh `<slug>-retry-<letter>`
+instead.
+
+| Surface | Where it lives | Isolation |
+|---|---|---|
+| Code | capsule clone `~/.cc-lanes/<repo>/<repo>-<slug>` (branch `lane/<slug>`) | per lane |
+| Article state (notes, artifacts, memories) | data root `~/.claude-continuity/lanes/<repo>/<slug>/`, versioned in its own `work/` git repo | per lane |
+| Transcripts | copied into the data root's `transcripts/` when a lane session closes | per lane |
+| claude-mem search bucket | project name `<repo>-<slug>` (the capsule's directory name verbatim) | per lane; a guard hook rejects searches into other buckets |
+| Main checkout | the source repo | read-only: lane sessions deny-rule against it |
+| CC user settings, global config | `~/.claude`, `~/.claude-continuity` | never written; `doctor` only warns |
+
+Lane launches purge only the claude-mem keys from the MCP needs-auth cache
+(`~/.claude/mcp-needs-auth-cache.json`) so the memory plugin reconnects into
+the lane's own bucket; entries of every other server carry over verbatim and a
+missing cache file is never created. `cc-continuity doctor` additionally warns
+while a transcript retention shorter than ten years (`cleanupPeriodDays`) or a
+flipped claude-mem project name source could lose lane data.
+
 ## Security
 
 Read `SECURITY.md` before installing. It states the trust model: what
