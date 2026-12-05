@@ -2,7 +2,7 @@
 
 All notable changes to cc-continuity are documented here.
 
-## [Unreleased]
+## [0.3.90] - 2026-12-06
 
 ### Added
 
