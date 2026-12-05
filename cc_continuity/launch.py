@@ -167,6 +167,37 @@ def _exec_claude(claude_bin: str, args: tuple, name: str | None) -> int:
     return 1  # unreachable
 
 
+def _lane_launch_seal(cfg, cwd: Path) -> None:
+    """Design 8.4 SINGLE exception (build B5): before a launch INTO A LANE
+    dir, clear only the claude-mem entry of CC's
+    ``~/.claude/mcp-needs-auth-cache.json`` - a stale entry makes every
+    later session skip the server spawn entirely (C101; marking is
+    intermittent per C104, so the seal must run on every lane launch). The
+    operator's ``echo '{}' >`` CACHE SEAL stays valid for manual panes;
+    this is the tool-side equivalent WITHOUT the wholesale wipe (other
+    servers' OAuth registrations are carried over, C103). Gate first
+    (T1: flag OFF never imports the lane module); any failure NEVER
+    blocks the launch (the pane opens, the operator sees the seal line
+    only when something was actually cleared)."""
+    try:
+        # CC_CONTINUITY=0 kills everything (Design 8.2 kill-chain head).
+        # The project layer is resolved for the TARGET dir (the operator's
+        # process cwd is wherever the launch was typed, not the capsule).
+        if not config.is_enabled(cfg) or \
+                not config.lanes_status(cfg, cwd=str(cwd))[0]:
+            return
+        from . import lane  # lazy: T1 - flag OFF never imports the module
+        if lane.lane_meta(cwd) is None:
+            return
+        res = lane.purge_needs_auth_cache()
+        if res.get("removed"):
+            print("cc-continuity: cleared claude-mem from "
+                  "mcp-needs-auth-cache.json (Design 8.4 single exception)",
+                  file=sys.stderr)
+    except Exception:
+        pass  # the seal is protection, never a launch blocker
+
+
 def run_launch(argv: list[str], *, cwd: str | Path | None = None,
                unattended: bool = False) -> int:
     """Execute the launch plan (PRD §6.4, Appendix D). Returns exit code.
@@ -185,6 +216,7 @@ def run_launch(argv: list[str], *, cwd: str | Path | None = None,
     """
     cwd = Path(cwd) if cwd is not None else Path.cwd()
     cfg = config.load_config(cwd=cwd)
+    _lane_launch_seal(cfg, cwd)
     plan = plan_launch(
         list(argv), cwd=cwd,
         in_tmux=bool(os.environ.get("TMUX")),

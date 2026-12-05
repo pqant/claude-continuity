@@ -34,7 +34,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import (atomic, ledger, lock, naming, notify, paths, state,
+from . import (atomic, config, ledger, lock, naming, notify, paths, state,
                statusline, thresholds, watchdog)
 from .hooks.common import log_event
 
@@ -218,6 +218,30 @@ def _arm_retry(key: str, nnn: int, pane: str, session_id: str,
               f"pid={pid}")
 
 
+def _lane_spawn_seal(cfg, root: Path) -> None:
+    """Design 8.4 SINGLE exception (build B5), rotator side: a paneless
+    successor that spawns INTO a lane dir must not inherit a stale
+    claude-mem needs-auth entry (C101 - the entry makes CC skip the server
+    spawn entirely). Targeted purge of the claude-mem key only; other
+    servers' entries are carried over (C103). Gate first (T1), never
+    raises - the seal must not turn a rotation into a failure."""
+    try:
+        # Project layer resolved for the TARGET dir (the rotator process
+        # cwd is arbitrary; the successor spawns into ``root``).
+        if not config.lanes_status(cfg, cwd=str(root))[0]:
+            return
+        from . import lane  # lazy: T1 - flag OFF never imports the module
+        if lane.lane_meta(root) is None:
+            return
+        res = lane.purge_needs_auth_cache()
+        if res.get("removed"):
+            log_event(f"rotator: cleared needs-auth cache entries "
+                      f"{res['removed']} before paneless spawn "
+                      f"(Design 8.4 single exception)")
+    except Exception:
+        log_event("rotator: needs-auth cache seal failed - continuing")
+
+
 def spawn_successor_detached(key: str, nnn: int, session_id: str, cfg: dict,
                              rotation_id: str, *,
                              verify=None,
@@ -276,6 +300,7 @@ def spawn_successor_detached(key: str, nnn: int, session_id: str, cfg: dict,
                         _claude_bin(), *[shlex.quote(a) for a in args]])
         tmux_session = (f"cc-{naming.slug_for_dir(root)}-"
                         f"{secrets.token_hex(2)}")
+        _lane_spawn_seal(cfg, root)
         rc = _tmux("new-session", "-d", "-s", tmux_session, "-c",
                    str(root), cmd)
         info = {"name": name_new, "tmux_session": tmux_session}
