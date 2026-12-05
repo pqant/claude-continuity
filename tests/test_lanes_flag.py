@@ -123,3 +123,78 @@ def test_t7_doctor_warns_on_invalid_type(cc_home, proj, monkeypatch):
     c = _lanes_check(cc_home, proj, monkeypatch)
     assert c.warning
     assert "lanes_enabled must be bool; treated as false" in c.detail
+
+
+# --- B6: doctor lane health (Design 4.1 + 4.5, read-only) --------------------
+
+def _mk_lane_meta(h):
+    d = h / ".claude-continuity" / "lanes" / "connector" / "alpha"
+    d.mkdir(parents=True)
+    (d / "meta.json").write_text(json.dumps({"slug": "alpha"}),
+                                 encoding="utf-8")
+
+
+def _named_checks(h, cwd, monkeypatch, names):
+    from test_doctor import _which_ok
+    monkeypatch.chdir(cwd)
+    checks = {c.name: c for c in
+              doctor.run_doctor(h, runner=FakeRun(), which=_which_ok)}
+    return [checks[n] for n in names if n in checks]
+
+
+def _cc_settings(h, obj):
+    st = h / ".claude"
+    st.mkdir(parents=True, exist_ok=True)
+    (st / "settings.json").write_text(json.dumps(obj), encoding="utf-8")
+
+
+def test_b6_cleanup_warns_when_lanes_short(cc_home, proj, monkeypatch):
+    _flag(proj, True)
+    _mk_lane_meta(cc_home)
+    _cc_settings(cc_home, {"cleanupPeriodDays": 30})
+    c, = _named_checks(cc_home, proj, monkeypatch, ["lanes.transcripts"])
+    assert c.warning and "cleanupPeriodDays=30" in c.detail
+
+
+def test_b6_cleanup_3650_ok(cc_home, proj, monkeypatch):
+    _flag(proj, True)
+    _mk_lane_meta(cc_home)
+    _cc_settings(cc_home, {"cleanupPeriodDays": 3650})
+    c, = _named_checks(cc_home, proj, monkeypatch, ["lanes.transcripts"])
+    assert c.ok and not c.warning
+
+
+def test_b6_missing_settings_warns(cc_home, proj, monkeypatch):
+    _flag(proj, True)
+    _mk_lane_meta(cc_home)
+    c, = _named_checks(cc_home, proj, monkeypatch, ["lanes.transcripts"])
+    assert c.warning and "None" in c.detail
+
+
+def test_b6_name_source_warns_then_ok(cc_home, proj, monkeypatch):
+    _flag(proj, True)
+    _mk_lane_meta(cc_home)
+    _cc_settings(cc_home, {"cleanupPeriodDays": 3650})
+    monkeypatch.setenv("CLAUDE_MEM_PROJECT_NAME_SOURCE", "git-remote")
+    c, = _named_checks(cc_home, proj, monkeypatch, ["lanes.name-source"])
+    assert c.warning and "git-remote" in c.detail
+    monkeypatch.setenv("CLAUDE_MEM_PROJECT_NAME_SOURCE", "path")
+    c, = _named_checks(cc_home, proj, monkeypatch, ["lanes.name-source"])
+    assert c.ok and not c.warning
+
+
+def test_b6_skipped_without_lanes(cc_home, proj, monkeypatch):
+    _flag(proj, True)  # flag ON but no meta.json anywhere
+    found = _named_checks(cc_home, proj, monkeypatch,
+                          ["lanes.transcripts", "lanes.name-source"])
+    assert found == []
+
+
+def test_b6_skipped_flag_off(cc_home, proj, monkeypatch):
+    # 8.2: with the flag OFF doctor skips the lane checks entirely
+    _mk_lane_meta(cc_home)
+    _cc_settings(cc_home, {"cleanupPeriodDays": 30})
+    monkeypatch.setenv("CLAUDE_MEM_PROJECT_NAME_SOURCE", "git-remote")
+    found = _named_checks(cc_home, proj, monkeypatch,
+                          ["lanes.transcripts", "lanes.name-source"])
+    assert found == []
