@@ -287,6 +287,11 @@ def spawn_successor_detached(key: str, nnn: int, session_id: str, cfg: dict,
                              what="paneless successor spawn",
                              detail="tmux new-session failed")
             return "failed", None
+        # Success-path evidence (reviewer rule 2026-12-05: "0 paneless-spawn
+        # lines is not proof, the success path logs nothing" - the per-
+        # session jsonl audit needs a line that PROVES the spawn happened).
+        log_event(f"rotator: paneless spawn: new-session created key={key} "
+                  f"{nnn:03d} -> {name_new} (tmux {tmux_session})")
         # Wait for the claim: SessionStart(startup) on a ROTATING project
         # claims the rotation and moves the old session to terminal ROTATED.
         deadline = time.monotonic() + CLAIM_WAIT_S
