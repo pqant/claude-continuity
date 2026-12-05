@@ -776,6 +776,35 @@ def purge_needs_auth_cache(cache: Path | None = None) -> dict:
     return {"purged": True, "removed": removed, "kept": sorted(remaining)}
 
 
+def wait_then_purge(ppid: int, *, poll_s: float = 1.0,
+                    timeout_s: float = 30.0, purge=None) -> bool:
+    """Body of the lane-exit purge worker (cp-316 cache-poison fix, run by
+    the detached child spawned at a lane SessionEnd): poll the CC pid the
+    hook passed (``os.getppid()`` in the hook process) until it is GONE,
+    then purge the claude-mem needs-auth entry ONCE. Purging while CC still
+    lives would erase a mark CC is about to write - the marks land at
+    session END. Timeout (CC never died) leaves the entry ALONE: the flag-ON
+    main-launch purge stays the backstop. Pure enough to test: inject
+    ``purge``. Returns True only when the purge ran."""
+    import time as _time
+    if purge is None:
+        purge = purge_needs_auth_cache
+    if not isinstance(ppid, int) or ppid <= 0:
+        purge()  # nothing to wait on (never a real getppid value)
+        return True
+    deadline = _time.monotonic() + timeout_s
+    while _time.monotonic() < deadline:
+        try:
+            os.kill(ppid, 0)  # 0 = existence probe, sends nothing
+        except ProcessLookupError:
+            purge()
+            return True
+        except PermissionError:
+            pass  # exists under another owner - still alive, keep waiting
+        _time.sleep(poll_s)
+    return False
+
+
 def lane_pre_tool_guard(meta: dict, tool_name: object,
                         tool_input: dict) -> dict | None:
     """Item 12c (test T8): inside a lane dir a claude-mem SEARCH call is

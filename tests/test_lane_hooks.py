@@ -8,6 +8,9 @@ lane_add, and $HOME is faked per test when the canonical transcript
 location is involved (test_lane_lifecycle pattern).
 """
 
+import os
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -16,6 +19,23 @@ from cc_continuity import lane, notify
 import hookutil
 from hookutil import InlineEmitSub
 from test_lane_add import lane_env, src  # noqa: F401  (shared fixtures)
+
+
+@pytest.fixture(autouse=True)
+def _captured_workers(monkeypatch):
+    """Fix 4 (cp-316): a successful lane copy detaches a purge worker; the
+    suite captures the spawn instead of letting real children poll for
+    ~30s. Only the session_end module's ``subprocess`` name is replaced;
+    ``run`` stays the real one (the progress-pane cleanup uses it)."""
+    from cc_continuity.hooks import session_end
+    calls = []
+
+    class _Sub:
+        Popen = staticmethod(lambda *a, **k: calls.append((a, k)))
+        run = staticmethod(subprocess.run)
+        DEVNULL = subprocess.DEVNULL
+    monkeypatch.setattr(session_end, "subprocess", _Sub)
+    return calls
 
 SID = hookutil.SID
 SEARCH = "mcp__plugin_claude-mem_mcp-search__search"
@@ -160,6 +180,53 @@ def test_kill_switch_file_stops_the_copy(lane_env, cc_home, tmp_path):
         "SessionEnd", clone, reason="other",
         transcript_path=str(real))) == 0
     assert not (Path(meta["data_root"]) / "transcripts" / f"{SID}.jsonl").exists()
+
+
+# ------------------------------ Fix 4 (cp-316): lane-exit purge worker
+
+
+def test_lane_exit_detaches_purge_worker(lane_env, cc_home, tmp_path,
+                                         _captured_workers):
+    """Cache poison at source: after a SUCCESSFUL lane transcript copy the
+    hook detaches ONE worker waiting on this hook's parent pid (the CC
+    process); it purges only after CC dies (wait_then_purge)."""
+    clone, meta = _capsule(lane_env)
+    real = tmp_path / "t.jsonl"
+    real.write_text("x\n", encoding="utf-8")
+    assert hookutil.run_hook("SessionEnd", hookutil.payload(
+        "SessionEnd", clone, reason="other",
+        transcript_path=str(real))) == 0
+    assert len(_captured_workers) == 1
+    (argv,), kw = _captured_workers[0]
+    assert argv[0] == sys.executable and argv[1] == "-c"
+    assert "wait_then_purge" in argv[2]
+    assert argv[3] == str(os.getppid())
+    assert kw["start_new_session"] is True
+    assert kw["stdin"] is kw["stdout"] is kw["stderr"] is subprocess.DEVNULL
+    assert (Path(kw["env"]["PYTHONPATH"]) / "cc_continuity").is_dir()
+    ev = (cc_home / "logs" / "events.log").read_text(encoding="utf-8")
+    assert "lane exit purge" in ev
+
+
+def test_no_worker_when_copy_missing(lane_env, tmp_path, monkeypatch,
+                                     _captured_workers):
+    """No copy = no worker: an absent transcript never purges (the copy
+    gate runs before the spawn)."""
+    monkeypatch.setenv("HOME", str(tmp_path / "fh"))
+    clone, meta = _capsule(lane_env)
+    assert hookutil.run_hook("SessionEnd", hookutil.payload(
+        "SessionEnd", clone, reason="other")) == 0
+    assert _captured_workers == []
+
+
+def test_no_worker_for_main_checkout_session(lane_env, _captured_workers):
+    """Lane-dir gate: a flag-ON MAIN CHECKOUT close copies nothing and
+    spawns nothing (the main chain's cache behavior stays untouched,
+    Design 8.1b T6 semantics)."""
+    lane.lane_add(lane_env, "alpha")  # src carries the flag via lane_env
+    assert hookutil.run_hook("SessionEnd", hookutil.payload(
+        "SessionEnd", src, reason="other")) == 0
+    assert _captured_workers == []
 
 
 # -------------------------------------------------------- T8: bucket seal
