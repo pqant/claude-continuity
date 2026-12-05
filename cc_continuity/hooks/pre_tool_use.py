@@ -15,8 +15,8 @@ Subagent payloads (agent_id) are skipped entirely (spec D5).
 
 from __future__ import annotations
 
-from .. import ledger, state, thresholds
-from .common import HookContext
+from .. import config, ledger, state, thresholds
+from .common import HookContext, log_error
 
 PRE_HANDOFF = frozenset({"BOOTSTRAPPING", "ACTIVE", "WARNED",
                          "ROTATION_PENDING"})
@@ -28,9 +28,41 @@ def _dict(value: object) -> dict:
     return value if isinstance(value, dict) else {}
 
 
+def _lane_guard(ctx: HookContext) -> dict | None:
+    """Item 12c (test T8, build B4): inside a lane dir, claude-mem SEARCH
+    calls that are not scoped to the lane's own bucket are rejected (K9 -
+    the parent bucket is article 1's content and lanes never read it).
+    Runs after the subagent skip (D5 keeps its scope) and BEFORE the
+    rotation state machine, so a bucket leak is denied in every state.
+    Gate order is the T1 contract: flag OFF -> the lane module is never
+    imported; non-lane dir -> the one-stat dir-is-lane test falls through
+    and the hook is byte-identical to today (T2). Any internal error fails
+    OPEN into the existing gate (a lane tool check must never break the
+    session) - the permanent settings.local.json deny of the six tools
+    remains the outer fail-safe while the template keeps them DENIED."""
+    try:
+        if not config.lanes_enabled(ctx.cfg):
+            return None
+        cwd = ctx.payload.get("cwd")
+        if not isinstance(cwd, str) or not cwd:
+            return None
+        from .. import lane  # lazy: T1 - flag OFF never imports the module
+        meta = lane.lane_meta(cwd)
+        if meta is None:
+            return None
+        return lane.lane_pre_tool_guard(meta, ctx.payload.get("tool_name"),
+                                        _dict(ctx.payload.get("tool_input")))
+    except Exception:
+        log_error("PreToolUse(lane): bucket guard failed (failing open)")
+        return None
+
+
 def handle(ctx: HookContext) -> dict | None:
     if ctx.session is None or ctx.payload.get("agent_id"):
         return None
+    lane_deny = _lane_guard(ctx)
+    if lane_deny is not None:
+        return lane_deny
     key, nnn = ctx.session["project_key"], int(ctx.session["nnn"])
     cfg = ctx.cfg
     draft_path = str(ctx.session_dir / "handoff.draft.md")

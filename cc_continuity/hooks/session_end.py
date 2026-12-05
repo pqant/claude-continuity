@@ -32,6 +32,7 @@ SESSION_END_PUSH_COOLDOWN_S = 30 * 60
 
 
 def handle(ctx: HookContext) -> dict | None:
+    _lane_session_end(ctx)
     reason = ctx.payload.get("reason")
     if not isinstance(reason, str) or not reason:
         reason = "other"
@@ -61,6 +62,46 @@ def handle(ctx: HookContext) -> dict | None:
             log_error("SessionEnd(resume): marking session off failed")
     _cleanup_progress_pane()
     return None
+
+
+def _lane_session_end(ctx: HookContext) -> None:
+    """Design 4.2 (test T3, build B4): at EVERY session close in a lane dir
+    the RAW ``.jsonl`` is copied to ``<data-root>/transcripts/<sid>.jsonl``
+    (md/html exports are unusable for resume, C55). Runs BEFORE the session
+    early-return: a capsule session that never registered must still keep
+    its transcript.
+
+    Gate order is the T1 contract: while ``lanes_enabled`` is False the
+    lane module is NEVER imported, let alone called; the flag is read from
+    the already-resolved cfg (payload cwd → project
+    ``.claude/continuity.json``, Design 8.1b) and the kill switches
+    (LANES_OFF file / ``CC_CONTINUITY_LANES=0``) are re-statted on every
+    call inside ``lanes_status`` (T5). A non-lane dir falls out at the
+    one-stat dir-is-lane test and the hook behaves exactly as before
+    (T2). Never raises: a copy failure is an errors.log line, the session
+    still ends cleanly.
+    """
+    try:
+        if not config.lanes_enabled(ctx.cfg):
+            return
+        cwd = ctx.payload.get("cwd")
+        sid = ctx.payload.get("session_id")
+        if not isinstance(cwd, str) or not cwd:
+            return
+        if not isinstance(sid, str) or not sid:
+            return
+        from .. import lane  # lazy: T1 - flag OFF never imports the module
+        meta = lane.lane_meta(cwd)
+        if meta is None:
+            return
+        src = ctx.payload.get("transcript_path")
+        res = lane.lane_session_end_copy(meta, sid,
+                                         src if isinstance(src, str) else None)
+        if res.get("copied"):
+            log_event(f"lane transcript copy: {res['to']} "
+                      f"({res.get('size')} bytes, sid {sid})")
+    except Exception:
+        log_error("SessionEnd(lane): transcript copy failed")
 
 
 def _end_push_allowed(ctx: HookContext) -> bool:
