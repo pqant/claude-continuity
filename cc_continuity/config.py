@@ -125,6 +125,15 @@ DEFAULTS: dict = {
     # behavioral churn guard (which would still let 2 through). The
     # ledger entry is still appended (audit data).
     "session_end_push_suppress_projects": [],
+    # Lane mode (article capsules, spec 2026-12-02-lane-isolation Design 8):
+    # PROJECT-scoped opt-in - the key belongs ONLY in project
+    # .claude/continuity.json files (the main checkout + each lane clone),
+    # NEVER in the global config.json (8.1b). Fail-closed typed reader
+    # lanes_enabled() (turn_clock template below, NOT blink_enabled which
+    # fails open); kill chain LANES_OFF file / CC_CONTINUITY_LANES=0
+    # (8.2, C76). Flag OFF = byte-identical to today's behavior: no lane
+    # code path is entered anywhere (hooks, doctor, launch).
+    "lanes_enabled": False,
 }
 
 
@@ -247,6 +256,67 @@ def turn_clock(cfg: dict) -> bool:
     """
     v = cfg.get("turn_clock", False)
     return v if isinstance(v, bool) else False
+
+
+def lanes_enabled(cfg: dict) -> bool:
+    """Whether lane mode (article capsules) is ON for this project.
+
+    Opt-in, PROJECT-scoped only (Design 8.1b): the key belongs in the
+    project ``.claude/continuity.json`` files, never in the global
+    config.json. Fail-CLOSED typed reader - the turn_clock template
+    above, NOT blink_enabled (which fails open): True ONLY for a real
+    bool True reached through the kill-switch chain of lanes_status();
+    "true"/1/null/any other value -> False (T4). With the flag OFF every
+    lane code path is skipped and cc-continuity behaves byte-identically
+    to today (Design 8 principle; the CC_CONTINUITY=0 outer gate of
+    is_enabled() always wins first).
+    """
+    return lanes_status(cfg)[0]
+
+
+def lanes_status(cfg: dict,
+                 cwd: str | Path | None = None) -> tuple[bool, str]:
+    """Effective lane flag + the LAYER that supplied it (Design 8.2/8.5).
+
+    Precedence (C76): ``CC_CONTINUITY=0`` (kills everything; the caller
+    checks it via is_enabled()) > ``<root>/LANES_OFF`` file >
+    ``CC_CONTINUITY_LANES=0`` env > project ``.claude/continuity.json``
+    > global config.json > DEFAULTS. The LANES_OFF stat happens on EVERY
+    call: hooks of running sessions inherit the launching claude's
+    process env from launch time, so only the file switch can reach them
+    - at their next call (T5). Layers: "LANES_OFF" / "env" /
+    "project:<path>" / "global" / "default"; a non-bool value where it
+    is set yields "invalid:<layer>" with False so doctor can warn
+    ("lanes_enabled must be bool; treated as false", T7).
+    """
+    if (paths.continuity_home() / "LANES_OFF").is_file():
+        return False, "LANES_OFF"
+    if os.environ.get("CC_CONTINUITY_LANES", "").strip() == "0":
+        return False, "env"
+    layers: list[tuple[str, dict]] = []
+    g = paths.config_path()
+    if g.is_file():
+        try:
+            layers.append(("global", _read_json_object(g)))
+        except ConfigError:
+            pass  # load_config raises; this visibility probe must not
+    p = _project_config_path(Path(cwd) if cwd is not None else Path.cwd())
+    if p is not None:
+        try:
+            layers.append((f"project:{p}", _read_json_object(p)))
+        except ConfigError:
+            pass
+    v = cfg.get("lanes_enabled", False)
+    value = v if isinstance(v, bool) else False
+    layer = "default"
+    for name, raw in layers:  # global first, project last: project wins
+        if "lanes_enabled" in raw:
+            rv = raw["lanes_enabled"]
+            if isinstance(rv, bool):
+                value, layer = rv, name
+            else:
+                value, layer = False, f"invalid:{name}"
+    return value, layer
 
 
 def blink_reply(cfg: dict) -> bool:
