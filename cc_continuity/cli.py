@@ -1535,6 +1535,9 @@ def cmd_configure(args: argparse.Namespace) -> int:
               "<url|off> and/or --unattended)", file=sys.stderr)
         return 1
     cfg_path.parent.mkdir(parents=True, exist_ok=True)
+    # 8.1b persistence seal (0.3.91): any configure save drops the lane
+    # flag from the global config (it lives only in project files).
+    config.drop_global_lane_flag(cfg)
     atomic.atomic_write_json(cfg_path, cfg)
     print("cc-continuity configured: " + ", ".join(changed))
     return 0

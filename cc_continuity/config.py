@@ -319,6 +319,19 @@ def lanes_status(cfg: dict,
     return value, layer
 
 
+def drop_global_lane_flag(cfg: dict) -> dict:
+    """8.1b persistence seal (0.3.91): strip ``lanes_enabled`` from any
+    dict about to be saved as the global config.json (installer save,
+    configure save, uninstall save). The key belongs only in project
+    ``.claude/continuity.json`` files; the installer used to materialize
+    the DEFAULTS entry into the global file. Read paths keep tolerating a
+    stale key on disk (lanes_status still reports the "global" layer for
+    visibility, and doctor flags it); every save drops it.
+    """
+    cfg.pop("lanes_enabled", None)
+    return cfg
+
+
 def blink_reply(cfg: dict) -> bool:
     """Whether a finished turn blinks the tab until the user focuses it
     (reply-ready blink, feature request 2026-11-07).

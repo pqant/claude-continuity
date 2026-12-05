@@ -425,6 +425,9 @@ def install(home: Path, *, window: int | None = None,
     if chained:
         cfg["chained_statusline"] = chained
     cfg["install"] = manifest
+    # 8.1b persistence seal (0.3.91): the global config never carries the
+    # lane flag, not even the materialized DEFAULTS entry.
+    config.drop_global_lane_flag(cfg)
     atomic.atomic_write_json(cfg_path, cfg)
     return manifest
 
@@ -802,9 +805,11 @@ def uninstall(home: Path, *, purge: bool = False) -> None:
     if app.is_dir():
         shutil.rmtree(app)
 
-    # 7) config.json: drop installer keys (keep user keys)
+    # 7) config.json: drop installer keys (keep user keys); the lane flag
+    # is never a global key either way (8.1b persistence seal, 0.3.91).
     cfg.pop("install", None)
     cfg.pop("chained_statusline", None)
+    config.drop_global_lane_flag(cfg)
     if cfg_path.is_file():
         if cfg:
             atomic.atomic_write_json(cfg_path, cfg)
