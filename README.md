@@ -261,8 +261,13 @@ Off by default; the health URL is yours to supply. Details:
 
 **Opt-in.** Lanes change nothing until you set `"lanes_enabled": true` in that
 project's `.claude/continuity.json`. The flag is project-scoped and fail-closed
-(only a real boolean `true` opens the feature, and cc-continuity never writes
-the flag into the global config, so it lives only in project files). With the
+(only a real boolean `true` opens the feature). The tool never persists the
+flag into the global config: every config save (install, configure, uninstall)
+drops the key from `~/.claude-continuity/config.json`, so it lives only in
+project files. (The 0.3.90 installer materialized the default `false` there by
+mistake; any save from 0.3.91 on cleans it up. Until then a stale global key
+is still honored as a read layer, and doctor reports which layer supplied the
+value.) With the
 flag off, behavior is byte-identical to the pre-lane build. Two kill switches
 let you stop it fast: the environment variable `CC_CONTINUITY_LANES=0` for new
 sessions, and the file `~/.claude-continuity/LANES_OFF`, which keeps even
