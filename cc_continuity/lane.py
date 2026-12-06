@@ -574,7 +574,10 @@ def lane_resume(cwd: str | Path, slug: str, session: str | None = None, *,
     """Design 4.3 ladder, ending ALWAYS by ID (cp-309 rule): name-source
     seal (4.5) -> last session_id (meta or project.json C55) -> canonical
     transcript, else the data-root copy restored to the EXACT original path
-    as the single holder (C64) -> ``claude --resume <id>`` from the capsule.
+    as the single holder (C64) -> resume from the capsule THROUGH
+    ``launch.run_launch`` (BULGU 2, cp-316: a bare subprocess.run skipped
+    the tmux placement, env strip, launch seal and HUD). ``runner`` is the
+    injectable probe for the live-claude check only.
     All transcripts gone: say so EXPLICITLY and continue from the
     cc-continuity handoff (4.3(5)) - exit 3."""
     repo, meta = _require_meta(cwd, slug)
@@ -613,8 +616,13 @@ def lane_resume(cwd: str | Path, slug: str, session: str | None = None, *,
             return 3
         canon.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(copy, canon)  # restore to the EXACT original path
-    r = runner(["claude", "--resume", sid], cwd=str(meta["clone_path"]))
-    return getattr(r, "returncode", 0)
+    # BULGU 2 (cp-316 review): the user-typed `lane resume` must spawn like
+    # every other launch - tmux/detached placement, _env_prefix strip,
+    # _lane_launch_seal purge and the HUD name come through run_launch.
+    # Lazy import keeps the cycle dead (launch imports lane lazily itself).
+    from . import launch as launch_mod
+    return launch_mod.run_launch(["--resume", sid],
+                                 cwd=str(meta["clone_path"]))
 
 
 def lane_sync(cwd: str | Path, slug: str, *, runner=subprocess.run) -> dict:

@@ -1,7 +1,8 @@
 """suspend / resume / sync (Design 4.3/4.4/4.5/5.1). The canonical
 transcript lives under ``$HOME/.claude/projects`` (HOME redirected per
-test); the data-root copy under the cc_home fixture. ``claude`` itself is
-faked with the injected runner."""
+test); the data-root copy under the cc_home fixture. The live-claude probe
+is faked with the injected runner; the FINAL RESUME SPAWN goes through
+``launch.run_launch`` (BULGU 2, cp-316) and is faked by monkeypatching it."""
 
 import json
 from pathlib import Path
@@ -121,6 +122,18 @@ def _cwd_line(pid, cwd):
     return f"claude {pid} eralp cwd DIR 0x186e38340 0 0 {cwd}"
 
 
+def _launch_ok(monkeypatch):
+    """BULGU 2 (cp-316): the final spawn goes through launch.run_launch -
+    fake it and record (argv, cwd)."""
+    calls = []
+
+    def fake(argv, *, cwd=None, unattended=False):
+        calls.append((argv, cwd))
+        return 0
+    monkeypatch.setattr("cc_continuity.launch.run_launch", fake)
+    return calls
+
+
 def test_resume_refused_when_live_claude_on_clone(lane_env, tmp_path,
                                                   monkeypatch):
     # reviewer (cp-312 fix 3): a second session on one lane = two CCs
@@ -135,10 +148,11 @@ def test_resume_refused_when_live_claude_on_clone(lane_env, tmp_path,
     calls = []
     runner = _runner_live(calls, ["4242"],
                           [_cwd_line(4242, meta["clone_path"])])
+    lc = _launch_ok(monkeypatch)
     with pytest.raises(lane.LaneError) as ei:
         lane.lane_resume(Path.cwd(), "alpha", runner=runner)
     assert "4242" in str(ei.value)
-    assert not any(c[0][0] == "claude" for c in calls)  # never spawned
+    assert lc == []  # never spawned, not even through the launch path
 
 
 def test_resume_refused_when_live_claude_on_data_root(lane_env, tmp_path,
@@ -167,9 +181,12 @@ def test_resume_passes_when_pids_are_elsewhere(lane_env, tmp_path,
     calls = []
     runner = _runner_live(calls, ["4444"],
                           [_cwd_line(4444, "/opt/elsewhere")])
+    lc = _launch_ok(monkeypatch)
     assert lane.lane_resume(Path.cwd(), "alpha", runner=runner) == 0
-    assert any(c[0][0] == "claude" and c[0][:2] == ["claude", "--resume"]
-               for c in calls)
+    # BULGU 2: the runner only PROVES capsule quiescence - no claude spawn
+    assert not any(c[0][0] == "claude" for c in calls)
+    # ...and the spawn went through the launch path
+    assert lc == [(["--resume", "s1"], meta["clone_path"])]
 
 
 def test_add_refused_when_live_claude_on_capsule_paths(lane_env):
@@ -193,12 +210,11 @@ def test_resume_by_id_from_canonical(lane_env, tmp_path, monkeypatch):
     canon = _canon(tmp_path / "fh", meta, "s1")
     canon.parent.mkdir(parents=True, exist_ok=True)
     canon.write_text("x\n", encoding="utf-8")
-    calls = []
+    lc = _launch_ok(monkeypatch)
     assert lane.lane_resume(Path.cwd(), "alpha",
-                            runner=_runner_ok(calls)) == 0
-    cmd, kw = calls[-1]
-    assert cmd == ["claude", "--resume", "s1"]
-    assert kw["cwd"] == meta["clone_path"]
+                            runner=_runner_ok([])) == 0
+    # BULGU 2: BY ID, from the capsule, through launch.run_launch
+    assert lc == [(["--resume", "s1"], meta["clone_path"])]
 
 
 def test_resume_restores_copy_to_exact_original_path(lane_env, tmp_path,
@@ -211,13 +227,13 @@ def test_resume_restores_copy_to_exact_original_path(lane_env, tmp_path,
     copy = Path(meta["data_root"]) / "transcripts" / "s1.jsonl"
     copy.parent.mkdir(parents=True, exist_ok=True)
     copy.write_text("from-copy\n", encoding="utf-8")
-    calls = []
+    lc = _launch_ok(monkeypatch)
     assert lane.lane_resume(Path.cwd(), "alpha",
-                            runner=_runner_ok(calls)) == 0
+                            runner=_runner_ok([])) == 0
+    # restored to the EXACT original (dot-normalized) CC dir, opened by ID
     assert _canon(tmp_path / "fh", meta, "s1").read_text(
         encoding="utf-8") == "from-copy\n"
-    # the live-pid guard records its pgrep probe in calls first
-    assert [c for c, _ in calls if c[0] == "claude"] == [["claude", "--resume", "s1"]]
+    assert lc == [(["--resume", "s1"], meta["clone_path"])]
 
 
 def test_resume_all_gone_says_handoff(lane_env, tmp_path, monkeypatch,
