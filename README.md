@@ -310,6 +310,18 @@ missing cache file is never created. `cc-continuity doctor` additionally warns
 while a transcript retention shorter than ten years (`cleanupPeriodDays`) or a
 flipped claude-mem project name source could lose lane data.
 
+**Known limitation: MCP needs-auth marks.** When a session exits, Claude Code
+2.1.209 marks some MCP servers (claude-mem included) as needing auth in
+`~/.claude/mcp-needs-auth-cache.json`, and a marked server is then silently
+skipped at the next launch. cc-continuity clears those marks with a targeted
+purge that removes only the claude-mem keys, and it does so only in projects
+that set `lanes_enabled`: at launches from the main checkout or from a lane
+capsule, and at lane session exits. Projects without the flag are never
+touched, and entries of every other server always carry over verbatim. The
+marks carry no expiry today (measured on 2.1.209: no TTL check around the
+skip path); whether newer Claude Code versions change this behavior is an
+open follow-up.
+
 ## Security
 
 Read `SECURITY.md` before installing. It states the trust model: what
