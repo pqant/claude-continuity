@@ -26,8 +26,23 @@ def paths_project_dir(key):
 
 
 def _canon(fake_home, meta, sid):
-    name = str(Path(meta["clone_path"])).replace("/", "-")
+    # the MEASURED CC rule (pinned 2.1.209): '/' and '.' BOTH become '-'
+    name = str(Path(meta["clone_path"])).replace("/", "-").replace(".", "-")
     return fake_home / ".claude" / "projects" / name / f"{sid}.jsonl"
+
+
+def test_cc_projects_name_matches_cc_normalization():
+    """BULGU 3 (cp-316): CC 2.1.209 maps BOTH '/' and '.' to '-' - the real
+    capsule dir on the pinned binary carries ``--cc-lanes`` (double dash).
+    The old rule dropped the dot, so every canonical lookup read a PHANTOM
+    dir (acceptance log accept-C-20261206 holds the measured evidence)."""
+    assert lane._cc_projects_name(
+        Path("/Users/test/.cc-lanes/connector/connector-c")
+    ) == "-Users-test--cc-lanes-connector-connector-c"
+    # a dotless path (main checkout) keeps the old behavior EXACTLY
+    assert lane._cc_projects_name(
+        Path("/Users/test/arid/connector")
+    ) == "-Users-test-arid-connector"
 
 
 def _runner_ok(calls):
