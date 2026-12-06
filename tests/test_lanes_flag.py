@@ -13,7 +13,7 @@ import json
 
 import pytest
 
-from cc_continuity import config, doctor, paths
+from cc_continuity import cli, config, doctor, install, paths
 from test_install import FakeRun
 
 
@@ -234,3 +234,70 @@ def test_b6_skipped_flag_off(cc_home, proj, monkeypatch):
                           ["lanes.transcripts", "lanes.name-source",
                            "lanes.cache"])
     assert found == []
+
+
+# ------------------------------------------------- 8.1b persistence seal
+# (0.3.91 finding): the installer materialized DEFAULTS into the global
+# config.json, which put "lanes_enabled": false on disk and contradicted
+# "never writes the flag into the global config". Every save of the global
+# config must drop the key: the installer save, the configure save and the
+# uninstall save. Read paths keep tolerating a stale key (lanes_status
+# still reports the "global" layer for visibility).
+
+
+@pytest.fixture
+def fake_home(tmp_path, monkeypatch):
+    """Full fake HOME for the installer save tests (test_install parity)."""
+    home = tmp_path / "home"
+    home.mkdir()
+    (home / ".local" / "bin").mkdir(parents=True)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("CC_CONTINUITY_HOME", str(home / ".claude-continuity"))
+    return home
+
+
+def _global_cfg(home):
+    p = home / ".claude-continuity" / "config.json"
+    if not p.is_file():
+        return {}
+    return json.loads(p.read_text(encoding="utf-8"))
+
+
+def test_install_never_writes_lane_flag_to_global_config(fake_home):
+    install.install(fake_home, window=262144, runner=FakeRun())
+    cfg = _global_cfg(fake_home)
+    assert "install" in cfg  # the save really happened
+    assert "lanes_enabled" not in cfg
+
+
+@pytest.mark.parametrize("stale", [False, True])
+def test_install_drops_preexisting_lane_flag_on_save(fake_home, stale):
+    store = fake_home / ".claude-continuity"
+    store.mkdir(parents=True, exist_ok=True)
+    (store / "config.json").write_text(
+        json.dumps({"lanes_enabled": stale, "notify_enabled": True}),
+        encoding="utf-8")
+    install.install(fake_home, window=262144, runner=FakeRun())
+    cfg = _global_cfg(fake_home)
+    assert "lanes_enabled" not in cfg
+    assert cfg["notify_enabled"] is True  # user keys survive the drop
+
+
+def test_configure_save_drops_preexisting_lane_flag(cc_home):
+    (cc_home / "config.json").write_text(
+        json.dumps({"lanes_enabled": False, "window_tokens": 262144}),
+        encoding="utf-8")
+    assert cli.main(["configure", "--ntfy", "off"]) == 0
+    cfg = json.loads((cc_home / "config.json").read_text(encoding="utf-8"))
+    assert "lanes_enabled" not in cfg
+    assert cfg["window_tokens"] == 262144
+
+
+def test_uninstall_save_drops_preexisting_lane_flag(fake_home):
+    install.install(fake_home, window=262144, runner=FakeRun())
+    p = fake_home / ".claude-continuity" / "config.json"
+    cfg = json.loads(p.read_text(encoding="utf-8"))
+    cfg["lanes_enabled"] = False
+    p.write_text(json.dumps(cfg), encoding="utf-8")
+    install.uninstall(fake_home)
+    assert "lanes_enabled" not in _global_cfg(fake_home)
