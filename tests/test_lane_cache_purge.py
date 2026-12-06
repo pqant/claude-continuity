@@ -8,6 +8,9 @@ CC_CONTINUITY=0 / non-lane dir all leave the cache byte-untouched.
 """
 
 import json
+import os
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -199,3 +202,40 @@ def test_rotator_seal_never_raises(lane_env, tmp_path, monkeypatch):
     bad = tmp_path / "fh" / ".claude" / "mcp-needs-auth-cache.json"
     bad.mkdir(parents=True)
     rotator._lane_spawn_seal(config.load_config(cwd=clone), clone)  # no raise
+
+
+# ------------------------- Fix 4 (cp-316): wait_then_purge (worker body)
+
+
+def _dead_pid():
+    """A pid that is certainly gone: run + reap a trivial child."""
+    p = subprocess.Popen([sys.executable, "-c", "pass"])
+    p.wait()
+    return p.pid
+
+
+def test_wait_then_purge_dead_pid_purges_once():
+    """Worker body: while the CC pid lives NOTHING is purged; the moment
+    it is gone the purge runs EXACTLY once."""
+    hits = []
+    assert lane.wait_then_purge(_dead_pid(), poll_s=0.01, timeout_s=5.0,
+                                purge=lambda: hits.append(1)) is True
+    assert hits == [1]
+
+
+def test_wait_then_purge_live_pid_times_out_without_purge():
+    """CC never died within the window: leave the entry alone (the flag-ON
+    main-launch seal purge stays as the backstop)."""
+    hits = []
+    assert lane.wait_then_purge(os.getpid(), poll_s=0.01, timeout_s=0.05,
+                                purge=lambda: hits.append(1)) is False
+    assert hits == []
+
+
+def test_wait_then_purge_real_cache_after_pid_death(tmp_path, monkeypatch):
+    """Integration through the DEFAULT purge: fake $HOME cache keeps other
+    servers, loses only the claude-mem entry, after the pid dies."""
+    path = _cache(tmp_path, monkeypatch, {CM_KEY: 179, OTHER_KEY: 456})
+    assert lane.wait_then_purge(_dead_pid(), poll_s=0.01, timeout_s=5.0) \
+        is True
+    assert json.loads(path.read_text(encoding="utf-8")) == {OTHER_KEY: 456}

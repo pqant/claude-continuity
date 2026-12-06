@@ -18,6 +18,7 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import sys
 import time
 
 from .. import atomic, config, ledger, notify, paths, state
@@ -64,7 +65,7 @@ def handle(ctx: HookContext) -> dict | None:
     return None
 
 
-def _lane_session_end(ctx: HookContext) -> None:
+def _lane_session_end(ctx: HookContext, *, spawn=None) -> None:
     """Design 4.2 (test T3, build B4): at EVERY session close in a lane dir
     the RAW ``.jsonl`` is copied to ``<data-root>/transcripts/<sid>.jsonl``
     (md/html exports are unusable for resume, C55). Runs BEFORE the session
@@ -103,8 +104,44 @@ def _lane_session_end(ctx: HookContext) -> None:
         if res.get("copied"):
             log_event(f"lane transcript copy: {res['to']} "
                       f"({res.get('size')} bytes, sid {sid})")
+            # cache poison at source (cp-316 review): only a LANE dir gets
+            # here (meta above is None for a main-checkout session) - the
+            # main chain keeps today's cache behavior untouched.
+            _spawn_lane_exit_purge(os.getppid(), spawn=spawn)
     except Exception:
         log_error("SessionEnd(lane): transcript copy failed")
+
+
+_LANE_PURGE_WORKER_SRC = (
+    "import sys; "
+    "from cc_continuity import lane; "
+    "lane.wait_then_purge(int(sys.argv[1]))"
+)
+
+
+def _spawn_lane_exit_purge(ppid, *, spawn=None) -> None:
+    """Detach the lane-exit purge worker (cp-316 cache-poison fix). CC
+    2.1.209 marks claude-mem into ``~/.claude/mcp-needs-auth-cache.json``
+    at session END even after a clean connect (C101); the next flag-less
+    project then skips the server's spawn entirely. The flag-ON main-launch
+    seal purge stays as the backstop; at a LANE session end the poison is
+    now closed AT SOURCE: a detached child waits for this hook's parent pid
+    (the CC process) to die, then removes ONLY the claude-mem entry
+    (lane.wait_then_purge -> purge_needs_auth_cache). start_new_session
+    detaches it from the hook's process group; PYTHONPATH is pinned to the
+    package parent so the child imports the SAME cc_continuity the hook
+    runs. ``spawn`` is the injectable Popen for tests. Never raises."""
+    try:
+        pkg_parent = os.path.dirname(
+            os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        env = dict(os.environ, PYTHONPATH=pkg_parent)
+        (spawn or subprocess.Popen)(
+            [sys.executable, "-c", _LANE_PURGE_WORKER_SRC, str(ppid)],
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL, start_new_session=True, env=env)
+        log_event(f"lane exit purge: worker detached (waiting on pid {ppid})")
+    except Exception:
+        log_error("SessionEnd(lane): exit purge worker spawn failed")
 
 
 def _end_push_allowed(ctx: HookContext) -> bool:
