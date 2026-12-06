@@ -238,6 +238,15 @@ def lane_add(cwd: str | Path, slug: str, base: str | None = None, *,
             f"lane '{slug}' already exists (clone {cl}, data root {dr}); "
             f"slugs are never reused across attempts - mint a fresh name "
             f"such as '{slug}-retry-<letter>'")
+    # reviewer (cp-312 fix 3): a live claude squatting the capsule paths is
+    # shared state - refuse before anything is created.
+    hits = live_claude_pids([cl, dr], runner=runner)
+    if hits:
+        raise LaneError(
+            f"lane '{slug}': live claude process(es) "
+            f"{', '.join(str(p) for p in hits)} are inside the capsule - "
+            "close them first (two sessions on one capsule share one "
+            "transcript)")
     if base is None:
         base = _git(runner, "rev-parse", "HEAD", cwd=root)
     base = base.strip()
@@ -452,6 +461,39 @@ def _now() -> str:
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
 
 
+def live_claude_pids(roots, *, runner=subprocess.run) -> list[int]:
+    """PIDs of live ``claude`` processes whose CWD sits under any of
+    ``roots`` - the pilot quiescence method (pilot log step 0(a): pgrep
+    claude + lsof cwd). Reviewer rule (cp-312 fix 3): one lane opened twice
+    means two CC processes writing ONE jsonl, which breaks the resume-to-
+    last-prompt promise, so ``lane add`` and ``lane resume`` refuse while a
+    process squats the capsule. Fail-OPEN when pgrep/lsof are unavailable
+    (a machine without the tools must not lock the operator out)."""
+    norms = [os.path.normpath(str(r)) for r in roots]
+    try:
+        r = runner(["pgrep", "claude"], capture_output=True, text=True)
+    except OSError:
+        return []
+    pids = [t for t in (getattr(r, "stdout", "") or "").split()
+            if t.isdigit()]
+    if not pids:
+        return []
+    try:
+        r = runner(["lsof", "-a", "-d", "cwd", "-p", ",".join(pids)],
+                   capture_output=True, text=True)
+    except OSError:
+        return []
+    hits = set()
+    for line in (getattr(r, "stdout", "") or "").splitlines():
+        parts = line.split(None, 8)  # 9 fields; NAME keeps its spaces
+        if len(parts) < 9 or parts[3] != "cwd":
+            continue
+        cwd = os.path.normpath(parts[8])
+        if any(cwd == n or cwd.startswith(n + os.sep) for n in norms):
+            hits.add(int(parts[1]))
+    return sorted(hits)
+
+
 def _require_meta(cwd: str | Path, slug: str) -> tuple[str, dict]:
     slug = validate_slug(slug)
     repo = Path(project.resolve_root(cwd)).name
@@ -523,6 +565,17 @@ def lane_resume(cwd: str | Path, slug: str, session: str | None = None, *,
     All transcripts gone: say so EXPLICITLY and continue from the
     cc-continuity handoff (4.3(5)) - exit 3."""
     repo, meta = _require_meta(cwd, slug)
+    # reviewer (cp-312 fix 3): the acceptance scenario "lane C openikken
+    # ikinci lane resume reddedilmeli" - a live claude inside the capsule
+    # means the lane is ALREADY open; a second one writes the same jsonl.
+    hits = live_claude_pids([meta.get("clone_path") or "",
+                             meta.get("data_root") or ""], runner=runner)
+    if hits:
+        raise LaneError(
+            f"lane '{slug}': live claude process(es) "
+            f"{', '.join(str(p) for p in hits)} are inside the capsule - "
+            "the lane is open already (two sessions on one transcript "
+            "lose the last prompt)")
     # 4.5: THE sole pillar - the clone's origin points at the main repo
     # (PROBE C60); a flip of the name source to git-remote would map every
     # clone into the main bucket. Re-check on every resume.
