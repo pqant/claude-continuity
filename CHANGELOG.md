@@ -2,6 +2,12 @@
 
 All notable changes to cc-continuity are documented here.
 
+## [0.3.91] - 2026-12-06
+
+### Fixed
+
+- The installer no longer materializes `lanes_enabled` into the global config file. The install-time write seeded `config.DEFAULTS` into `~/.claude-continuity/config.json`, which put `"lanes_enabled": false` on disk there and contradicted the documented promise that the tool never writes the flag into the global config. Every global config save (install, configure, uninstall) now drops the key, so a stale entry left behind by 0.3.90 is cleaned on the next save. Read behavior is unchanged: a stale global key is still honored as a read layer until it is dropped, `doctor` keeps reporting which layer supplied the value, and the only canonical place to set the flag remains the project's `.claude/continuity.json`. Five tests were written first (install never writes it; install, configure and uninstall saves drop it while keeping other user keys).
+
 ## [0.3.90] - 2026-12-06
 
 ### Added
