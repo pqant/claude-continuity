@@ -374,8 +374,8 @@ def _settings_obj(repo: str, main_root: Path, clone: Path, dr: Path,
     """The Design 3 permission file, structurally byte-identical to the
     pilot A/B settings.local.json that passed P1-P9 (key order included).
     The deny list is deterministic: fixed base denies, then every sibling's
-    Read trio (sorted), then the claude-mem search six (K9) and the pip four
-    (C43)."""
+    Read quartet (sorted), then the claude-mem search six (K9) and the pip
+    four (C43)."""
     denies = [
         f"Edit(//{clone}/**)",                      # the capsule itself
         f"Edit(//{main_root}/**)",                  # the main checkout
@@ -423,7 +423,8 @@ def _write_settings_file(clone: Path, obj: dict) -> None:
 def _write_lane_settings(repo: str, main_root: Path, clone: Path, dr: Path,
                          slug: str) -> None:
     """The new capsule carries the Read denies of every EXISTING lane
-    (called before its own meta.json lands, so its own trio is excluded)."""
+    (called before its own meta.json lands, so its own quartet is
+    excluded)."""
     siblings = [m["slug"] for m in _iter_lane_metas(repo)
                 if isinstance(m.get("slug"), str) and m["slug"] != slug]
     _write_settings_file(clone, _settings_obj(repo, main_root, clone, dr,

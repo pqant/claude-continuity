@@ -96,7 +96,9 @@ def test_local_md_routes_everything(lane_env):
 
 def test_two_way_sibling_denies(lane_env):
     """item 13b: every new lane carries the denies of every existing lane,
-    and every existing lane gains the new lane's deny trio."""
+    and every existing lane gains the new lane's deny QUARTET (four dirs:
+    clone, data root, cc-continuity bucket, CC transcripts - the fourth
+    was missing until the cp-316 review)."""
     ma = lane.lane_add(Path.cwd(), "alpha")
     mb = lane.lane_add(Path.cwd(), "beta")
     a, b = Path(ma["clone_path"]), Path(mb["clone_path"])
@@ -109,10 +111,14 @@ def test_two_way_sibling_denies(lane_env):
     # own capsule is denied for EDIT only, never for own-dir READ
     assert f"Edit(//{a}/**)" in da
     assert f"Read(//{a}/**)" not in da
-    # deterministic position: the sibling trio (clone, data root, CC project)
-    # sits after the base five
+    # deterministic position: the sibling quartet (clone, data root,
+    # cc-continuity bucket, CC transcripts dir) sits after the base five
     assert da.index(f"Read(//{lane.clone_dir('connector', 'beta')}/**)") == 5
     assert da[6] == f"Read(//{lane.lane_data_root('connector', 'beta')}/**)"
+    beta_cc = (str(lane.clone_dir("connector", "beta"))
+               .replace("/", "-").replace(".", "-"))
+    beta_cc_dir = Path.home() / ".claude" / "projects" / beta_cc
+    assert da[8] == f"Read(//{beta_cc_dir}/**)"
     # a third lane rebuilds both files WITHOUT duplicate entries
     lane.lane_add(Path.cwd(), "gamma")
     da2 = _settings(a)["permissions"]["deny"]
@@ -139,7 +145,7 @@ def test_handmade_capsule_never_rewritten(lane_env):
     marker.write_text("HAND", encoding="utf-8")
     meta = lane.lane_add(Path.cwd(), "alpha")
     assert marker.read_text(encoding="utf-8") == "HAND"
-    # the new lane still carries the hand-made lane's deny trio
+    # the new lane still carries the hand-made lane's deny quartet
     da = _settings(Path(meta["clone_path"]))["permissions"]["deny"]
     for deny in lane._lane_read_denies("connector", "legacy"):
         assert deny in da
