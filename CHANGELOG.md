@@ -2,6 +2,12 @@
 
 All notable changes to cc-continuity are documented here.
 
+## [0.3.95] - 2026-12-07
+
+### Added
+
+- Lane commands now resolve `<slug>` from any working directory (issue #123). slug -> lane is a globally stored fact - each lane's `meta.json` carries `repo`, `clone_path` and `data_root` - yet the commands derived the repo from the current directory, so running from an unrelated dir failed with "no lane '<slug>' for repo '<cwd-derived-name>'". When the cwd-derived lookup misses, one resolver now scans `~/.claude-continuity/lanes/*/<slug>/meta.json`: exactly one match makes the command internally cd onto that lane and run the EXACT code path a capsule invocation runs (there is no second foreign-cwd code path), printing the resolved repo and capsule so the operator sees where it ran; the same slug in two repos refuses with both repos listed, and the new `--repo <name>` (on the slug subcommands and `lane list`) picks one. Unknown slugs keep the current error message unchanged and in-tree behavior is untouched. The opt-in gate follows the same internal cd: from an unrelated directory `lanes_enabled` is re-evaluated at the lane's own source repo, while `lane add` stays excluded (it creates from cwd, never from afar). Twelve tests accompany this, ten written first against the failing resolver (foreign-dir suspend/sync/resume/push/delete on a unique slug, the capsule-directory entry point proving byte-identical behavior, the ambiguity refusal that lists both repos and runs nothing, `--repo` disambiguation, and the CLI where-line and gate behavior), two pinning the unchanged zero-match error and the still-standing disabled refusal.
+
 ## [0.3.94] - 2026-12-07
 
 ### Added
