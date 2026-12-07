@@ -41,6 +41,7 @@ The five most recent updates, newest first. Each line links to its
 commit, so you can see what changed lately without digging through the
 log:
 
+- **2026-12-07**: Lanes: `lane push <slug>` is the reviewed hand-off from a lane to the source repo (issue #122). The command shows the scoped `merge-base..lane/<slug>` diff and commit list, asks one explicit yes/no, and merges only on yes; it refuses while the main checkout is dirty beyond pre-declared local excludes, aborts a conflicting merge so the checkout stays byte-identical, and never consumes the lane branch, with six tests written first ([commit](https://github.com/pqant/claude-continuity/commit/52adc05)).
 - **2026-12-07**: Lanes: `lane delete <slug>` removes a test or throwaway lane in one command (issue #125). It refuses while a live session sits inside the capsule and while the clone is dirty (pass `--force` to discard the work), then removes the clone with its clone-local branch and the data root including `artifacts/`, rebuilds the surviving lanes' Read denies, and prints exactly what was removed, with six tests written first ([commit](https://github.com/pqant/claude-continuity/commit/1030d6e)).
 - **2026-12-07**: Lanes: `lane suspend` is now fully optional (issue #124). Closing a lane session records the session id into the capsule's `meta.json` right after the transcript copy, exactly as suspend writes it, so `lane resume` after a normal close reopens the last session by id without a prior suspend; suspend remains available as the explicit checkpoint, a close without a successful copy records nothing, and the flag-off behavior stays byte-identical, with four tests written first ([commit](https://github.com/pqant/claude-continuity/commit/af9b0f5)).
 - **2026-12-06**: Lane flag cleanup: the installer no longer materializes `lanes_enabled` into the global config file. The install-time write seeded the built-in defaults into `~/.claude-continuity/config.json`, which put `"lanes_enabled": false` on disk there and contradicted the documented promise that the flag lives only in project `.claude/continuity.json` files; every global config save (install, configure, uninstall) now drops the key, so a stale entry left behind by 0.3.90 is cleaned on the next save, and a stale global key is still honored as a read layer until it is dropped, with five tests written first ([commit](https://github.com/pqant/claude-continuity/commit/4e95bc3)).
@@ -292,6 +293,7 @@ cc-continuity lane list             # lanes of this repo + the effective flag la
 cc-continuity lane suspend <slug>   # explicit checkpoint: id + transcript copy
 cc-continuity lane resume <slug>    # reopen by id (transcript ladder, ends by id)
 cc-continuity lane sync <slug>      # explicit code sync (fetch + merge --ff-only)
+cc-continuity lane push <slug>      # reviewed hand-off: diff, ask once, merge into source
 cc-continuity lane delete <slug>    # one-command removal of a test/throwaway lane
 ```
 
@@ -307,6 +309,14 @@ raw transcript into the capsule's data root and records the session id into
 `meta.json`, so `lane resume` after a normal close reopens the last session by
 id without an explicit suspend. `lane suspend` remains available as an explicit
 checkpoint before a planned pause.
+
+Lane work reaches the source repo only through `lane push <slug>`: the command
+prints the scoped `merge-base..lane/<slug>` diff and its commit list, asks one
+explicit yes/no, and merges only on yes. It refuses while the main checkout is
+dirty beyond pre-declared local excludes (the tool's own project flag file),
+aborts a conflicting merge after listing the files so the checkout stays
+byte-identical, and never consumes the lane branch, so a declined or conflicted
+push can simply be run again.
 
 Test and throwaway lanes are removed with `lane delete <slug>`: it refuses while
 a live session sits inside the capsule and while the clone is dirty (pass
