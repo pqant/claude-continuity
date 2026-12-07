@@ -336,13 +336,18 @@ def build_parser() -> argparse.ArgumentParser:
                    ("resume", "reopen a lane session by id (Design 4.3 "
                               "ladder)"),
                    ("sync", "explicit code sync onto the source repo "
-                            "(Design 5.1)")):
+                            "(Design 5.1)"),
+                   ("delete", "remove a lane capsule and its data root "
+                              "(test and throwaway lanes)")):
         _p = lane_sub.add_parser(_v, help=_h)
         _p.add_argument("slug")
         if _v in ("suspend", "resume"):
             _p.add_argument("--session", default=None,
                             help="session id override (default: last "
                                  "recorded)")
+        if _v == "delete":
+            _p.add_argument("--force", action="store_true",
+                            help="remove even when the clone is dirty")
     return parser
 
 

@@ -431,14 +431,16 @@ def _write_lane_settings(repo: str, main_root: Path, clone: Path, dr: Path,
                                               siblings))
 
 
-def _update_sibling_settings(repo: str, new_slug: str) -> None:
+def _update_sibling_settings(repo: str, new_slug: str | None = None) -> None:
     """item 13b TWO-WAY half 2: every existing tool-created lane gains the
     new lane's denies (rebuild from the same deterministic template).
-    Hand-made capsules (pilot A/B: no source_repo in meta) are NEVER
-    rewritten."""
+    ``new_slug=None`` (after ``lane delete``) rebuilds from the REMAINING
+    metas only - the dead lane's quartet disappears. Hand-made capsules
+    (pilot A/B: no source_repo in meta) are NEVER rewritten."""
     metas = _iter_lane_metas(repo)
     all_slugs = sorted({m["slug"] for m in metas
-                        if isinstance(m.get("slug"), str)} | {new_slug})
+                        if isinstance(m.get("slug"), str)}
+                       | ({new_slug} if new_slug else set()))
     for m in metas:
         s = m.get("slug")
         if not isinstance(s, str) or s == new_slug or not m.get("source_repo"):
@@ -675,6 +677,41 @@ CLAUDE_MEM_SEARCH_TOOLS = frozenset({
 })
 
 
+def lane_delete(cwd: str | Path, slug: str, *, force: bool = False,
+                runner=subprocess.run) -> dict:
+    """``lane delete`` (issue #125): one-command full removal for test and
+    throwaway lanes. Guard ORDER: live claude on the capsule first (never
+    removed, not even with --force - same quiescence rule as add/resume),
+    then a dirty clone (uncommitted or untracked, ignored files excluded by
+    ``status --porcelain``) which refuses unless --force. Removes the clone
+    - which OWNS the local branch: ``lane/<slug>`` was checked out inside
+    the clone only and never pushed to the source - then the data root with
+    ``artifacts/``, and rebuilds the two-way Read denies of the surviving
+    lanes. Returns the audit record (paths + branch) for the CLI print."""
+    repo, meta = _require_meta(cwd, slug)
+    cl = Path(meta.get("clone_path") or clone_dir(repo, slug))
+    dr = Path(meta.get("data_root") or lane_data_root(repo, slug))
+    hits = live_claude_pids([cl, dr], runner=runner)
+    if hits:
+        raise LaneError(
+            f"lane '{slug}': live claude process(es) "
+            f"{', '.join(str(p) for p in hits)} are inside the capsule - "
+            "close the session first (delete never removes a live capsule)")
+    status = _git(runner, "status", "--porcelain", cwd=cl)
+    if status and not force:
+        raise LaneError(
+            f"lane '{slug}' is dirty ({len(status.splitlines())} "
+            "uncommitted/untracked file(s) in the clone) - delete refused; "
+            "commit or discard the work, or pass --force to remove the "
+            "lane anyway (lane delete is the fast path for throwaway lanes)")
+    shutil.rmtree(cl, ignore_errors=True)
+    shutil.rmtree(dr, ignore_errors=True)
+    _update_sibling_settings(repo)
+    return {"slug": slug,
+            "branch": str(meta.get("branch") or f"lane/{slug}"),
+            "removed": [str(cl), str(dr)]}
+
+
 def lane_bucket(meta: dict) -> str | None:
     """The claude-mem bucket = THE CLONE DIR NAME (Design 1, C65/C66: HUD,
     cc-continuity slug and claude-mem bucket are one and the same string)."""
@@ -874,7 +911,14 @@ def cmd_lane(args) -> int:
             print(f"lane '{args.slug}' synced: {r['old'][:8]} -> "
                   f"{r['new'][:8]} (sparse re-applied)")
             return 0
-        print("lane: expected add|list|suspend|resume|sync", file=sys.stderr)
+        if action == "delete":
+            r = lane_delete(Path.cwd(), args.slug, force=args.force)
+            print(f"lane '{r['slug']}' deleted: removed "
+                  f"{', '.join(r['removed'])} (branch {r['branch']} was "
+                  "local to the clone)")
+            return 0
+        print("lane: expected add|list|suspend|resume|sync|delete",
+              file=sys.stderr)
         return 2
     except LaneError as exc:
         print(f"lane: {exc}", file=sys.stderr)
