@@ -2,6 +2,12 @@
 
 All notable changes to cc-continuity are documented here.
 
+## [0.3.94] - 2026-12-07
+
+### Added
+
+- `lane push <slug>` performs the reviewed hand-off from a lane to the source repo as one command (issue #122). `lane sync` stayed pull-only by design (the source is the shared base for every lane and article 1's live checkout), so the push direction used to be manual work in the main checkout; the same command now shows the scoped `merge-base..lane/<slug>` diff with its commit list, asks one explicit yes/no, and merges only on yes. Guards: the main checkout must be clean beyond pre-declared local excludes (the tool's own project flag file) before anything runs, a refusal names the offending files; on a conflict the file list is printed and the merge is aborted so the main checkout stays byte-identical (the dirty gate makes the abort a complete restore); the lane branch is never consumed - a declined or conflicted push leaves both sides untouched and can simply be run again. With no lane commits ahead of the main checkout nothing is even asked. Six tests were written first: confirm-yes merge preserving the lane branch, nothing-to-push without a prompt, declined push leaving main untouched, conflict refusal with byte-identical restore, dirty-main refusal before the prompt, and the CLI stdin gate.
+
 ## [0.3.93] - 2026-12-07
 
 ### Added
