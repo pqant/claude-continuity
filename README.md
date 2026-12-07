@@ -41,6 +41,7 @@ The five most recent updates, newest first. Each line links to its
 commit, so you can see what changed lately without digging through the
 log:
 
+- **2026-12-07**: Lanes: `lane suspend` is now fully optional (issue #124). Closing a lane session records the session id into the capsule's `meta.json` right after the transcript copy, exactly as suspend writes it, so `lane resume` after a normal close reopens the last session by id without a prior suspend; suspend remains available as the explicit checkpoint, a close without a successful copy records nothing, and the flag-off behavior stays byte-identical, with four tests written first ([commit](https://github.com/pqant/claude-continuity/commit/af9b0f5)).
 - **2026-12-06**: Lane flag cleanup: the installer no longer materializes `lanes_enabled` into the global config file. The install-time write seeded the built-in defaults into `~/.claude-continuity/config.json`, which put `"lanes_enabled": false` on disk there and contradicted the documented promise that the flag lives only in project `.claude/continuity.json` files; every global config save (install, configure, uninstall) now drops the key, so a stale entry left behind by 0.3.90 is cleaned on the next save, and a stale global key is still honored as a read layer until it is dropped, with five tests written first ([commit](https://github.com/pqant/claude-continuity/commit/4e95bc3)).
 - **2026-12-06**: Lanes: opt-in article capsules for a single repo, with new `lane add/list/suspend/resume/sync` commands. A lane pairs a local git clone pinned to a base commit with a directory-default-deny sparse checkout (the code side) and a data root that receives every article-state write (notes, artifacts, transcript copies, memories), so several article tasks run in parallel on one repo without touching the main checkout or each other's memory buckets. The feature opens only through the fail-closed, project-scoped `lanes_enabled` flag and carries two kill switches; with the flag off the behavior is byte-identical to the pre-lane build ([commit](https://github.com/pqant/claude-continuity/commit/caa2352)).
 - **2026-12-01**: Housekeeping: the What's new entries that still linked their pre-maintenance commit hashes now resolve to their canonical commits ([commit](https://github.com/pqant/claude-continuity/commit/eab4053)).
@@ -287,7 +288,7 @@ Run the commands inside the source repo:
 ```bash
 cc-continuity lane add <slug>       # create the capsule at ~/.cc-lanes/<repo>/<repo>-<slug>
 cc-continuity lane list             # lanes of this repo + the effective flag layer
-cc-continuity lane suspend <slug>   # record the session id, copy the transcript
+cc-continuity lane suspend <slug>   # explicit checkpoint: id + transcript copy
 cc-continuity lane resume <slug>    # reopen by id (transcript ladder, ends by id)
 cc-continuity lane sync <slug>      # explicit code sync (fetch + merge --ff-only)
 ```
@@ -298,6 +299,12 @@ HEAD) and there is no auto-sync: `lane sync` applies upstream commits only when
 you ask, and only when the capsule carries no clone-side commits to lose. Slugs
 are never reused after a collision; mint a fresh `<slug>-retry-<letter>`
 instead.
+
+Closing a lane session is booked automatically: the SessionEnd path copies the
+raw transcript into the capsule's data root and records the session id into
+`meta.json`, so `lane resume` after a normal close reopens the last session by
+id without an explicit suspend. `lane suspend` remains available as an explicit
+checkpoint before a planned pause.
 
 | Surface | Where it lives | Isolation |
 |---|---|---|
