@@ -316,6 +316,96 @@ def test_sync_refuses_non_ff(lane_env, src):
     assert on_disk["syncs"] == []
 
 
+# ---------------------------------------------------------------- delete
+
+
+def test_delete_clean_lane_removes_all_and_slug_reusable(lane_env):
+    meta = lane.lane_add(Path.cwd(), "alpha")
+    cl = Path(meta["clone_path"])
+    dr = Path(meta["data_root"])
+    r = lane.lane_delete(Path.cwd(), "alpha")
+    assert not cl.exists() and not dr.exists()
+    # `lane list` shows no trace (dir-is-lane: gone with the data root)
+    assert lane._iter_lane_metas("connector") == []
+    # the branch lived ONLY inside the clone - clone removal is branch
+    # removal, so the collision guard of lane add passes on a fresh add
+    again = lane.lane_add(Path.cwd(), "alpha")
+    assert again["slug"] == "alpha" and Path(again["clone_path"]).is_dir()
+    # audit record: exactly what was removed (paths + branch name)
+    assert r["branch"] == "lane/alpha"
+    assert str(cl) in r["removed"] and str(dr) in r["removed"]
+
+
+def test_delete_dirty_lane_refuses_without_force(lane_env):
+    meta = lane.lane_add(Path.cwd(), "alpha")
+    cl = Path(meta["clone_path"])
+    (cl / "leftover.txt").write_text("draft\n", encoding="utf-8")  # untracked
+    with pytest.raises(lane.LaneError) as ei:
+        lane.lane_delete(Path.cwd(), "alpha")
+    # decision (cp-322): `lane archive` does NOT exist in the code, so the
+    # refusal points at --force instead of the issue body's archive text
+    msg = str(ei.value)
+    assert "--force" in msg and "archive" not in msg
+    # nothing was removed on refusal
+    assert cl.is_dir() and Path(meta["data_root"]).is_dir()
+
+
+def test_delete_force_removes_dirty_lane(lane_env):
+    meta = lane.lane_add(Path.cwd(), "alpha")
+    cl = Path(meta["clone_path"])
+    (cl / "leftover.txt").write_text("d\n", encoding="utf-8")
+    r = lane.lane_delete(Path.cwd(), "alpha", force=True)
+    assert not cl.exists() and not Path(meta["data_root"]).exists()
+    assert str(cl) in r["removed"]
+
+
+def test_delete_refused_when_live_claude_on_clone(lane_env):
+    # the live guard outranks --force: a live capsule is never removed, not
+    # even by the operator's loudest hammer
+    meta = lane.lane_add(Path.cwd(), "alpha")
+    calls = []
+    runner = _runner_live(calls, ["4646"],
+                          [_cwd_line(4646, meta["clone_path"])])
+    with pytest.raises(lane.LaneError) as ei:
+        lane.lane_delete(Path.cwd(), "alpha", force=True, runner=runner)
+    assert "4646" in str(ei.value)
+    assert Path(meta["clone_path"]).is_dir()
+    assert Path(meta["data_root"]).is_dir()
+
+
+def test_delete_unknown_slug_errors(lane_env):
+    with pytest.raises(lane.LaneError) as ei:
+        lane.lane_delete(Path.cwd(), "nope")
+    # same error shape as the other lane subcommands (item 125 criteria)
+    assert "no lane 'nope'" in str(ei.value)
+
+
+def test_delete_rebuilds_sibling_read_denies(lane_env):
+    lane.lane_add(Path.cwd(), "alpha")
+    meta_b = lane.lane_add(Path.cwd(), "beta")
+    settings_b = (Path(meta_b["clone_path"]) / ".claude"
+                  / "settings.local.json")
+    from cc_continuity import paths, project
+    cl_a = lane.clone_dir("connector", "alpha")
+    dr_a = lane.lane_data_root("connector", "alpha")
+    # the four locations alpha owns: clone, data root, cc bucket, CC dir
+    markers = [str(cl_a), str(dr_a),
+               project.project_key_for_root(cl_a),
+               lane._cc_projects_name(cl_a)]
+    before = json.loads(settings_b.read_text(encoding="utf-8"))
+    # alpha's Read quartet is in place (one deny line per marker)
+    assert all(any(m in d for d in before["permissions"]["deny"])
+               for m in markers)
+    lane.lane_delete(Path.cwd(), "alpha")
+    after = json.loads(settings_b.read_text(encoding="utf-8"))
+    # the dead lane's quartet is gone (exactly the four alpha lines)...
+    assert not [d for d in after["permissions"]["deny"]
+                if any(m in d for m in markers)]
+    assert len(after["permissions"]["deny"]) == len(before["permissions"]["deny"]) - 4
+    # ...and beta keeps its own seal (the fixed base denies survive)
+    assert any(d.startswith("Edit(//") for d in after["permissions"]["deny"])
+
+
 # ----------------------------------------------------------------- cli
 
 
