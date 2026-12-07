@@ -2,6 +2,12 @@
 
 All notable changes to cc-continuity are documented here.
 
+## [0.3.92] - 2026-12-07
+
+### Added
+
+- `lane suspend` is now fully optional (issue #124). The SessionEnd lane path already copied the raw transcript into the capsule's data root; after a successful copy it also records the closing session id into `meta.json`, exactly as `lane suspend` writes it. A `lane resume` after a normal close therefore starts at the transcript ladder's first rung (`meta.session_id`) without a project.json scan and without ever calling suspend. Suspend keeps working as the explicit checkpoint: it stays valid before a planned pause, and the copy-failure path records nothing (a missing source stays the documented reported no-op). With `lanes_enabled` off the behavior remains byte-identical. Four tests were written first: close records the id, close without a successful copy records no usable id, flag-off leaves the capsule meta untouched, and close-then-resume-without-suspend reopens by id through the normal lane launch path with the data-root copy restored to the exact canonical path.
+
 ## [0.3.91] - 2026-12-06
 
 ### Fixed
