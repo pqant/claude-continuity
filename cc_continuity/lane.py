@@ -509,14 +509,100 @@ def live_claude_pids(roots, *, runner=subprocess.run) -> list[int]:
     return sorted(hits)
 
 
-def _require_meta(cwd: str | Path, slug: str) -> tuple[str, dict]:
+def _scan_slug(slug: str) -> list[tuple[str, dict]]:
+    """Every ``(repo, meta)`` whose data root carries this slug (issue
+    #123): slug -> lane is a globally stored fact, meta.json keeps repo,
+    clone_path and data_root."""
+    base = paths.continuity_home() / "lanes"
+    out: list[tuple[str, dict]] = []
+    try:
+        repo_dirs = sorted(p for p in base.iterdir() if p.is_dir())
+    except OSError:
+        return out
+    for rp in repo_dirs:
+        meta = _read_meta(rp / slug / "meta.json")
+        if meta is not None and meta.get("slug") == slug:
+            out.append((rp.name, meta))
+    return out
+
+
+def _capsule_repo(cwd: str | Path) -> str | None:
+    """Repo name when ``cwd`` sits inside a capsule (the internal-cd target
+    of issue #123); None for anything outside ``~/.cc-lanes/<repo>/``."""
+    p = Path(cwd).expanduser()
+    try:
+        rel = p.resolve().relative_to(lanes_clone_root())
+    except (OSError, ValueError):
+        return None
+    if len(rel.parts) < 2 or not rel.parts[1].startswith(rel.parts[0] + "-"):
+        return None
+    return rel.parts[0]
+
+
+def resolve_lane(cwd: str | Path, slug: str,
+                 repo_hint: str | None = None) -> tuple[str, dict, str]:
+    """THE single slug resolver (issue #123): ``--repo`` hint -> capsule
+    cwd -> cwd-derived repo -> global scan. Returns ``(repo, meta, mode)``
+    with mode in ``repo|capsule|cwd|scan`` so the CLI can show where it
+    ran. Every lane command runs the SAME body through this one gate -
+    mandatory internal cd, never a second foreign-cwd code path. Zero scan
+    matches keeps the CURRENT error message (proposal 4)."""
     slug = validate_slug(slug)
+    if isinstance(repo_hint, str) and repo_hint:
+        repo = repo_hint
+        meta = _read_meta(lane_data_root(repo, slug) / "meta.json")
+        if meta is None or meta.get("slug") != slug:
+            raise LaneError(f"no lane '{slug}' for repo '{repo}' "
+                            f"(run 'cc-continuity lane add {slug}' first)")
+        return repo, meta, "repo"
+    cap = _capsule_repo(cwd)
+    if cap is not None:
+        meta = _read_meta(lane_data_root(cap, slug) / "meta.json")
+        if meta is not None and meta.get("slug") == slug:
+            return cap, meta, "capsule"
     repo = Path(project.resolve_root(cwd)).name
     meta = _read_meta(lane_data_root(repo, slug) / "meta.json")
-    if meta is None or meta.get("slug") != slug:
-        raise LaneError(f"no lane '{slug}' for repo '{repo}' "
-                        f"(run 'cc-continuity lane add {slug}' first)")
+    if meta is not None and meta.get("slug") == slug:
+        return repo, meta, "cwd"
+    matches = _scan_slug(slug)
+    if len(matches) == 1:
+        return matches[0][0], matches[0][1], "scan"
+    if len(matches) > 1:
+        repos = ", ".join(sorted(r for r, _ in matches))
+        raise LaneError(f"lane '{slug}' exists in more than one repo "
+                        f"({repos}) - run inside the repo or pass "
+                        f"--repo <name>")
+    raise LaneError(f"no lane '{slug}' for repo '{repo}' "
+                    f"(run 'cc-continuity lane add {slug}' first)")
+
+
+def _require_meta(cwd: str | Path, slug: str,
+                  repo_hint: str | None = None) -> tuple[str, dict]:
+    repo, meta, _ = resolve_lane(cwd, slug, repo_hint)
     return repo, meta
+
+
+def _lane_home(slug: str | None,
+               repo_arg: str | None) -> Path | None:
+    """The directory whose project flag governs a resolvable lane (source
+    repo when reachable, else the capsule) - issue #123: standing outside
+    the source repo, the gate is re-evaluated at the lane's own home, the
+    place the command internally cd-s to. None when nothing resolves."""
+    if isinstance(repo_arg, str) and repo_arg:
+        if slug:
+            m = _read_meta(lane_data_root(repo_arg, slug) / "meta.json")
+            metas = [m] if m is not None and m.get("slug") == slug else []
+        else:
+            metas = _iter_lane_metas(repo_arg)
+    else:
+        metas = [m for _, m in _scan_slug(slug or "")]
+    if not metas:
+        return None
+    src = metas[0].get("source_repo")
+    if isinstance(src, str) and Path(src).is_dir():
+        return Path(src)
+    cl = metas[0].get("clone_path")
+    return Path(cl) if isinstance(cl, str) and cl else None
 
 
 def _last_session_id(meta: dict) -> str | None:
@@ -546,13 +632,14 @@ def _copy_transcript(meta: dict, sid: str) -> Path:
     return Path(meta["data_root"]) / "transcripts" / f"{sid}.jsonl"
 
 
-def lane_suspend(cwd: str | Path, slug: str, session: str | None = None) -> dict:
+def lane_suspend(cwd: str | Path, slug: str, session: str | None = None, *,
+                 repo: str | None = None) -> dict:
     """Design 4.4 clean-close bookkeeping. The checkpoint/handoff itself is
     driven IN the lane pane (the cc-continuity protocol); the tool side:
     (b) sync CANONICAL -> COPY BEFORE parking, record the last session_id
     into meta.json, verify the 4.2 copy. SUSPEND != ARCHIVE - everything
     stays in place."""
-    repo, meta = _require_meta(cwd, slug)
+    repo, meta = _require_meta(cwd, slug, repo)
     sid = session or meta.get("session_id") or _last_session_id(meta)
     if not isinstance(sid, str) or not sid:
         raise LaneError(f"lane '{slug}': no session id to suspend "
@@ -572,7 +659,7 @@ def lane_suspend(cwd: str | Path, slug: str, session: str | None = None) -> dict
 
 
 def lane_resume(cwd: str | Path, slug: str, session: str | None = None, *,
-                runner=subprocess.run) -> int:
+                runner=subprocess.run, repo: str | None = None) -> int:
     """Design 4.3 ladder, ending ALWAYS by ID (cp-309 rule): name-source
     seal (4.5) -> last session_id (meta or project.json C55) -> canonical
     transcript, else the data-root copy restored to the EXACT original path
@@ -582,7 +669,7 @@ def lane_resume(cwd: str | Path, slug: str, session: str | None = None, *,
     injectable probe for the live-claude check only.
     All transcripts gone: say so EXPLICITLY and continue from the
     cc-continuity handoff (4.3(5)) - exit 3."""
-    repo, meta = _require_meta(cwd, slug)
+    repo, meta = _require_meta(cwd, slug, repo)
     # reviewer (cp-312 fix 3): the acceptance scenario "lane C openikken
     # ikinci lane resume reddedilmeli" - a live claude inside the capsule
     # means the lane is ALREADY open; a second one writes the same jsonl.
@@ -627,12 +714,13 @@ def lane_resume(cwd: str | Path, slug: str, session: str | None = None, *,
                                  cwd=str(meta["clone_path"]))
 
 
-def lane_sync(cwd: str | Path, slug: str, *, runner=subprocess.run) -> dict:
+def lane_sync(cwd: str | Path, slug: str, *, runner=subprocess.run,
+              repo: str | None = None) -> dict:
     """Design 5.1: NO auto-sync - explicit only. fetch + ``merge --ff-only``
     onto origin/<source-HEAD> (the capsule must carry no clone-side commits;
     a non-ff refusal is the honest stop), then re-apply the recorded sparse
     set (C87) and record old->new sha + date into meta.json."""
-    repo, meta = _require_meta(cwd, slug)
+    repo, meta = _require_meta(cwd, slug, repo)
     clone = Path(meta["clone_path"])
     src = meta.get("source_repo")
     if not isinstance(src, str) or not Path(src).is_dir():
@@ -692,7 +780,7 @@ def _default_confirm(question: str) -> bool:
 
 
 def lane_push(cwd: str | Path, slug: str, *, runner=subprocess.run,
-              confirm=_default_confirm) -> dict:
+              confirm=_default_confirm, repo: str | None = None) -> dict:
     """``lane push`` (issue #122): the reviewed hand-off from a lane into the
     source repo, the three manual steps as one command with the human gate
     kept INSIDE the automation. ORDER: (4) refuse while the main checkout is
@@ -705,7 +793,7 @@ def lane_push(cwd: str | Path, slug: str, *, runner=subprocess.run,
     conflict list the files and ``merge --abort`` so main stays byte-identical
     (the dirty gate above makes the abort a complete restore). The lane
     branch is never consumed."""
-    repo, meta = _require_meta(cwd, slug)
+    repo, meta = _require_meta(cwd, slug, repo)
     cl = Path(meta.get("clone_path") or clone_dir(repo, slug))
     root = Path(meta.get("source_repo") or project.resolve_root(cwd))
     branch = str(meta.get("branch") or f"lane/{slug}")
@@ -769,7 +857,7 @@ def lane_push(cwd: str | Path, slug: str, *, runner=subprocess.run,
 
 
 def lane_delete(cwd: str | Path, slug: str, *, force: bool = False,
-                runner=subprocess.run) -> dict:
+                runner=subprocess.run, repo: str | None = None) -> dict:
     """``lane delete`` (issue #125): one-command full removal for test and
     throwaway lanes. Guard ORDER: live claude on the capsule first (never
     removed, not even with --force - same quiescence rule as add/resume),
@@ -779,7 +867,7 @@ def lane_delete(cwd: str | Path, slug: str, *, force: bool = False,
     the clone only and never pushed to the source - then the data root with
     ``artifacts/``, and rebuilds the two-way Read denies of the surviving
     lanes. Returns the audit record (paths + branch) for the CLI print."""
-    repo, meta = _require_meta(cwd, slug)
+    repo, meta = _require_meta(cwd, slug, repo)
     cl = Path(meta.get("clone_path") or clone_dir(repo, slug))
     dr = Path(meta.get("data_root") or lane_data_root(repo, slug))
     hits = live_claude_pids([cl, dr], runner=runner)
@@ -975,10 +1063,31 @@ def cmd_lane(args) -> int:
     except config.ConfigError as exc:
         print(f"lane: {exc}", file=sys.stderr)
         return 2
-    if not config.lanes_enabled(cfg):
-        print(DISABLED_MSG)
-        return 1
     action = getattr(args, "lane_action", None)
+    slug = getattr(args, "slug", None)
+    repo_arg = getattr(args, "repo", None)
+    #: issue #123: these run through the single resolver, so standing in an
+    #: unrelated dir the GATE is re-evaluated at the lane's own home (the
+    #: project flag of the source repo) - same place the internal cd goes.
+    #: Unknown slug: nothing resolves, the disabled refusal stands. `add`
+    #: is EXCLUDED on purpose: it creates from cwd, never from afar.
+    _RESOLVE_ACTIONS = ("suspend", "resume", "sync", "delete", "push")
+    if not config.lanes_enabled(cfg):
+        home = None
+        if action in _RESOLVE_ACTIONS and slug:
+            home = _lane_home(slug, repo_arg)
+        elif action == "list" and repo_arg:
+            home = _lane_home(None, repo_arg)
+        gate_ok = False
+        if home is not None:
+            try:
+                gate_ok = config.lanes_enabled(
+                    config.load_config(cwd=home))
+            except config.ConfigError:
+                pass
+        if not gate_ok:
+            print(DISABLED_MSG)
+            return 1
     try:
         if action == "add":
             meta = lane_add(Path.cwd(), args.slug, base=args.base)
@@ -987,29 +1096,42 @@ def cmd_lane(args) -> int:
                   f"{meta['data_root']})")
             return 0
         if action == "list":
-            return _cmd_list(cfg)
+            return _cmd_list(cfg, repo=repo_arg)
+        if action in _RESOLVE_ACTIONS:
+            # the where-line (proposal 2): tell the user where it ran when
+            # the resolution left the current directory. The core re-runs
+            # the SAME resolver right after; this pre-call only decides
+            # whether to print, it does not fork a second code path.
+            repo_r, meta_r, mode = resolve_lane(Path.cwd(), slug, repo_arg)
+            if mode != "cwd":
+                print(f"lane '{slug}': repo '{repo_r}', capsule "
+                      f"{meta_r.get('clone_path')} "
+                      f"(resolved from {Path.cwd()})")
         if action == "suspend":
-            r = lane_suspend(Path.cwd(), args.slug, session=args.session)
+            r = lane_suspend(Path.cwd(), args.slug, session=args.session,
+                             repo=repo_arg)
             state = "ok" if r["copy_present"] else (
                 "MISSING - the SessionEnd hook writes the 4.2 copy")
             print(f"lane '{args.slug}' suspended: session {r['session_id']} "
                   f"recorded; transcript copy {state}")
             return 0
         if action == "resume":
-            return lane_resume(Path.cwd(), args.slug, session=args.session)
+            return lane_resume(Path.cwd(), args.slug, session=args.session,
+                               repo=repo_arg)
         if action == "sync":
-            r = lane_sync(Path.cwd(), args.slug)
+            r = lane_sync(Path.cwd(), args.slug, repo=repo_arg)
             print(f"lane '{args.slug}' synced: {r['old'][:8]} -> "
                   f"{r['new'][:8]} (sparse re-applied)")
             return 0
         if action == "delete":
-            r = lane_delete(Path.cwd(), args.slug, force=args.force)
+            r = lane_delete(Path.cwd(), args.slug, force=args.force,
+                            repo=repo_arg)
             print(f"lane '{r['slug']}' deleted: removed "
                   f"{', '.join(r['removed'])} (branch {r['branch']} was "
                   "local to the clone)")
             return 0
         if action == "push":
-            r = lane_push(Path.cwd(), args.slug)
+            r = lane_push(Path.cwd(), args.slug, repo=repo_arg)
             if r["action"] == "merged":
                 print(f"lane '{args.slug}' pushed: merged {r['commits']} "
                       f"commit(s) into {r['repo']} (lane branch kept)")
@@ -1028,12 +1150,17 @@ def cmd_lane(args) -> int:
         return 1
 
 
-def _cmd_list(cfg) -> int:
+def _cmd_list(cfg, repo: str | None = None) -> int:
     """`lane list`: the EFFECTIVE flag value + its layer (Design 8.5
-    VISIBILITY), then one row per lane whose meta.json exists (dir-is-lane)."""
+    VISIBILITY), then one row per lane whose meta.json exists (dir-is-lane).
+    ``--repo`` (issue #123) lists a named repo's lanes from anywhere; without
+    it the cwd-derived repo behaves exactly as today."""
     _, layer = config.lanes_status(cfg, cwd=Path.cwd())
     print(f"lanes_enabled: true (layer: {layer})")
-    repo = Path(project.resolve_root(Path.cwd())).name
+    if repo:
+        print(f"lanes of repo '{repo}' (from {Path.cwd()}):")
+    else:
+        repo = Path(project.resolve_root(Path.cwd())).name
     rows = _iter_lane_metas(repo)
     if not rows:
         print(f"no lanes for {repo}")

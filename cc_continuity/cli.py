@@ -330,7 +330,10 @@ def build_parser() -> argparse.ArgumentParser:
                                  "ends in a letter")
     p_lane_add.add_argument("--base", default=None,
                             help="base sha (default: HEAD)")
-    lane_sub.add_parser("list", help="list lanes of this repo")
+    p_lane_list = lane_sub.add_parser("list", help="list lanes of this repo")
+    p_lane_list.add_argument("--repo", default=None,
+                             help="named repo's lanes from anywhere "
+                                  "(issue #123)")
     for _v, _h in (("suspend", "park a lane: record session id, sync the "
                                "transcript copy (Design 4.4)"),
                    ("resume", "reopen a lane session by id (Design 4.3 "
@@ -344,6 +347,10 @@ def build_parser() -> argparse.ArgumentParser:
                             "repo (issue #122)")):
         _p = lane_sub.add_parser(_v, help=_h)
         _p.add_argument("slug")
+        _p.add_argument("--repo", default=None,
+                        help="lane repo name when the slug is shared by "
+                             "two repos or the command runs outside the "
+                             "repo (issue #123)")
         if _v in ("suspend", "resume"):
             _p.add_argument("--session", default=None,
                             help="session id override (default: last "
