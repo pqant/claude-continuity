@@ -677,6 +677,97 @@ CLAUDE_MEM_SEARCH_TOOLS = frozenset({
 })
 
 
+# ------------------------------------------------------------------ push
+
+_PROJECT_FLAG_REL = ".claude/continuity.json"
+
+
+def _default_confirm(question: str) -> bool:
+    """The operator gate on a real terminal: one explicit yes/no."""
+    try:
+        answer = input(question)
+    except EOFError:
+        return False
+    return answer.strip().lower() in ("y", "yes")
+
+
+def lane_push(cwd: str | Path, slug: str, *, runner=subprocess.run,
+              confirm=_default_confirm) -> dict:
+    """``lane push`` (issue #122): the reviewed hand-off from a lane into the
+    source repo, the three manual steps as one command with the human gate
+    kept INSIDE the automation. ORDER: (4) refuse while the main checkout is
+    dirty beyond the pre-declared local exclude (the tool's own project flag
+    file) BEFORE anything else runs - the source is the shared base for all
+    lanes and article 1's live checkout; (1) fetch the clone's ``lane/<slug>``
+    (the branch lives only in the clone) and show the scoped
+    ``merge-base..lane`` diff plus the commit list; (2) ask one yes/no - not
+    even asked when there is nothing to hand off; (3) merge only on yes, on
+    conflict list the files and ``merge --abort`` so main stays byte-identical
+    (the dirty gate above makes the abort a complete restore). The lane
+    branch is never consumed."""
+    repo, meta = _require_meta(cwd, slug)
+    cl = Path(meta.get("clone_path") or clone_dir(repo, slug))
+    root = Path(meta.get("source_repo") or project.resolve_root(cwd))
+    branch = str(meta.get("branch") or f"lane/{slug}")
+    # (4) dirty-main gate first: nothing runs against an uncommitted base
+    status = _git(runner, "status", "--porcelain", "--untracked-files=all",
+                  cwd=root)
+    offenders = [ln for ln in status.splitlines()
+                 if ln.strip() and ln[3:].strip() != _PROJECT_FLAG_REL]
+    if offenders:
+        names = ", ".join(ln[3:].split(" -> ")[0] for ln in offenders[:5])
+        raise LaneError(
+            f"lane '{slug}': the main checkout {root} is dirty "
+            f"({len(offenders)} uncommitted/untracked file(s): {names}; "
+            f"the tool's own {_PROJECT_FLAG_REL} is excluded) - commit or "
+            "stash in the main checkout first (the source is the shared "
+            "base for all lanes)")
+    # (1) the lane branch is clone-only: pull it into FETCH_HEAD, then show
+    # exactly what would enter the source repo
+    _git(runner, "fetch", str(cl), f"refs/heads/{branch}", cwd=root)
+    head = _git(runner, "rev-parse", "FETCH_HEAD", cwd=root)
+    base = _git(runner, "merge-base", "HEAD", head, cwd=root)
+    commits = int(_git(runner, "rev-list", "--count", f"{base}..{head}",
+                       cwd=root))
+    if commits == 0:
+        return {"action": "nothing", "commits": 0, "repo": repo,
+                "branch": branch}
+    print(_git(runner, "log", "--oneline", f"{base}..{head}", cwd=root))
+    print(_git(runner, "diff", base, head, cwd=root))
+    # (2) the single explicit confirmation
+    if not confirm(f"Merge {commits} commit(s) from lane '{slug}' into "
+                   f"{repo}'s current branch? [yes/no] "):
+        return {"action": "declined", "commits": commits, "repo": repo,
+                "branch": branch}
+    # (3) merge only on yes
+    r = runner(["git", "merge", "--no-edit", "FETCH_HEAD"], cwd=str(root),
+               capture_output=True, text=True)
+    if getattr(r, "returncode", 0) != 0:
+        detail = (getattr(r, "stderr", "") or getattr(r, "stdout", "")
+                  or "").strip()
+        conflicts = ""
+        if (root / ".git" / "MERGE_HEAD").exists():
+            conflicts = _git(runner, "diff", "--name-only",
+                             "--diff-filter=U", cwd=root)
+            a = runner(["git", "merge", "--abort"], cwd=str(root),
+                       capture_output=True, text=True)
+            if getattr(a, "returncode", 0) != 0:
+                raise LaneError(
+                    f"lane '{slug}': merge conflicted and the abort itself "
+                    f"FAILED - manual intervention required in {root}: "
+                    f"{detail}")
+        if conflicts:
+            raise LaneError(
+                f"lane '{slug}': merge conflicts with the main checkout in: "
+                f"{', '.join(conflicts.splitlines())} - main was restored "
+                "untouched; resolve by hand in the main checkout, then run "
+                "lane push again")
+        raise LaneError(f"lane '{slug}': git merge FETCH_HEAD failed: "
+                        f"{detail}")
+    return {"action": "merged", "commits": commits, "repo": repo,
+            "branch": branch}
+
+
 def lane_delete(cwd: str | Path, slug: str, *, force: bool = False,
                 runner=subprocess.run) -> dict:
     """``lane delete`` (issue #125): one-command full removal for test and
@@ -917,7 +1008,19 @@ def cmd_lane(args) -> int:
                   f"{', '.join(r['removed'])} (branch {r['branch']} was "
                   "local to the clone)")
             return 0
-        print("lane: expected add|list|suspend|resume|sync|delete",
+        if action == "push":
+            r = lane_push(Path.cwd(), args.slug)
+            if r["action"] == "merged":
+                print(f"lane '{args.slug}' pushed: merged {r['commits']} "
+                      f"commit(s) into {r['repo']} (lane branch kept)")
+            elif r["action"] == "declined":
+                print(f"lane '{args.slug}' push declined - nothing changed "
+                      "(lane commits kept for a later push)")
+            else:
+                print(f"lane '{args.slug}': nothing to push (no lane "
+                      "commits ahead of the main checkout)")
+            return 0
+        print("lane: expected add|list|suspend|resume|sync|delete|push",
               file=sys.stderr)
         return 2
     except LaneError as exc:

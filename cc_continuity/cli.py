@@ -338,7 +338,10 @@ def build_parser() -> argparse.ArgumentParser:
                    ("sync", "explicit code sync onto the source repo "
                             "(Design 5.1)"),
                    ("delete", "remove a lane capsule and its data root "
-                              "(test and throwaway lanes)")):
+                              "(test and throwaway lanes)"),
+                   ("push", "reviewed hand-off: show the scoped diff, ask "
+                            "once, merge the lane branch into the source "
+                            "repo (issue #122)")):
         _p = lane_sub.add_parser(_v, help=_h)
         _p.add_argument("slug")
         if _v in ("suspend", "resume"):
