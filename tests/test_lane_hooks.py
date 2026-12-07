@@ -8,6 +8,7 @@ lane_add, and $HOME is faked per test when the canonical transcript
 location is involved (test_lane_lifecycle pattern).
 """
 
+import json
 import os
 import subprocess
 import sys
@@ -19,6 +20,7 @@ from cc_continuity import lane, notify
 import hookutil
 from hookutil import InlineEmitSub
 from test_lane_add import lane_env, src  # noqa: F401  (shared fixtures)
+from test_lane_lifecycle import _canon, _launch_ok, _runner_ok  # noqa: F401
 
 
 @pytest.fixture(autouse=True)
@@ -312,3 +314,76 @@ def test_lane_pre_tool_guard_rejects_wrong_types():
 def test_lane_session_end_copy_requires_sid():
     meta = {"data_root": "/x", "clone_path": "/x/c-a"}
     assert lane.lane_session_end_copy(meta, "")["copied"] is False
+
+
+# --------------------------------- SessionEnd records the session id (#124)
+#
+# Design 4.4 bookkeeping goes automatic: after the raw .jsonl copy
+# SUCCEEDS, close also records the session id into meta.json exactly as
+# lane_suspend does today - making suspend fully optional for a correct
+# resume (first rung of the 4.3 ladder, no project.json scan needed).
+
+
+def test_session_end_records_session_id_in_meta(lane_env, tmp_path):
+    clone, meta = _capsule(lane_env)
+    real = tmp_path / "cc-transcript.jsonl"
+    real.write_text('{"type":"user"}\n', encoding="utf-8")
+    assert hookutil.run_hook("SessionEnd", hookutil.payload(
+        "SessionEnd", clone, reason="other",
+        transcript_path=str(real))) == 0
+    on_disk = json.loads((Path(meta["data_root"]) / "meta.json")
+                        .read_text(encoding="utf-8"))
+    assert on_disk.get("session_id") == SID
+
+
+def test_session_end_without_copy_does_not_record_id(lane_env, tmp_path,
+                                                     monkeypatch):
+    # the record is bound to the copy SUCCESS only: no source -> the close
+    # stays as today (missing source reported, never raised) and meta.json
+    # gains no id that could mislead the resume ladder
+    monkeypatch.setenv("HOME", str(tmp_path / "fh"))
+    clone, meta = _capsule(lane_env)
+    assert hookutil.run_hook("SessionEnd", hookutil.payload(
+        "SessionEnd", clone, reason="other")) == 0  # /tmp/fake absent
+    on_disk = json.loads((Path(meta["data_root"]) / "meta.json")
+                        .read_text(encoding="utf-8"))
+    # lane_add seeds session_id: None - the contract is "no usable id"
+    assert not on_disk.get("session_id")
+
+
+def test_session_end_flag_off_does_not_record_id(lane_env, tmp_path):
+    # T1 contract for the new write: flag OFF -> lane module never reached,
+    # meta.json byte-untouched (a stale pre-existing id must survive as-is)
+    clone, meta = _capsule(lane_env)
+    (clone / ".claude" / "continuity.json").unlink()  # flag OFF in the capsule
+    mp = Path(meta["data_root"]) / "meta.json"
+    stale = dict(meta)
+    stale["session_id"] = "PRE-EXISTING"
+    mp.write_text(json.dumps(stale), encoding="utf-8")
+    real = tmp_path / "cc-transcript.jsonl"
+    real.write_text('{"type":"user"}\n', encoding="utf-8")
+    assert hookutil.run_hook("SessionEnd", hookutil.payload(
+        "SessionEnd", clone, reason="other",
+        transcript_path=str(real))) == 0
+    on_disk = json.loads(mp.read_text(encoding="utf-8"))
+    assert on_disk["session_id"] == "PRE-EXISTING"
+    assert not (Path(meta["data_root"]) / "transcripts"
+                / f"{SID}.jsonl").exists()
+
+
+def test_resume_after_close_without_suspend(lane_env, tmp_path, monkeypatch):
+    """#124 acceptance: close a lane session (no suspend ever called), then
+    `lane resume` - the recorded id is the FIRST rung and the data-root copy
+    is restored to the exact original path (C64)."""
+    monkeypatch.setenv("HOME", str(tmp_path / "fh"))
+    clone, meta = _capsule(lane_env)
+    real = tmp_path / "t.jsonl"
+    real.write_text("prompt-answer\n", encoding="utf-8")
+    assert hookutil.run_hook("SessionEnd", hookutil.payload(
+        "SessionEnd", clone, reason="other",
+        transcript_path=str(real))) == 0
+    lc = _launch_ok(monkeypatch)
+    assert lane.lane_resume(lane_env, "alpha", runner=_runner_ok([])) == 0
+    assert lc == [(["--resume", SID], meta["clone_path"])]
+    canon = _canon(tmp_path / "fh", meta, SID)
+    assert canon.read_text(encoding="utf-8") == "prompt-answer\n"
