@@ -2,6 +2,12 @@
 
 All notable changes to cc-continuity are documented here.
 
+## [0.3.93] - 2026-12-07
+
+### Added
+
+- `lane delete <slug>` removes a lane capsule in one command (issue #125). Test and throwaway lanes previously had to be removed by hand: the clone under `~/.cc-lanes/`, the data root under `~/.claude-continuity/lanes/`, and the local branch. The new subcommand is gated by the same project-layer `lanes_enabled` flag as its siblings. It refuses while a live claude process sits inside the capsule (the same quiescence rule as `lane add` and `lane resume`, never bypassed even by `--force`), and a dirty clone (uncommitted or untracked files, ignored files excluded) refuses unless `--force` discards the work. On success it removes the clone, which owns the local branch (`lane/<slug>` was checked out inside the clone only and never pushed to the source), and the data root including `artifacts/`, then rebuilds the two-way Read denies of the surviving lanes from the same deterministic template and prints exactly what was removed (paths plus branch name) for the operator's audit. The claude-mem rows of the lane bucket are out of scope for v1: the memory system stays sealed. Six tests were written first: clean removal plus immediate slug reuse through the collision guard, dirty refusal pointing at `--force`, `--force` on a dirty clone, the live guard outranking `--force`, unknown slug with the shared error shape, and the surviving sibling losing the dead lane's Read quartet while keeping its own seal.
+
 ## [0.3.92] - 2026-12-07
 
 ### Added
