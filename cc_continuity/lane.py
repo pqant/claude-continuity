@@ -719,6 +719,12 @@ def lane_session_end_copy(meta: dict, sid: str,
         except OSError:
             pass
         raise
+    # #124: automatic bookkeeping (Design 4.4) - after a SUCCESSFUL copy the
+    # closing session id is recorded into meta.json exactly as lane_suspend
+    # writes it, making suspend fully optional: the 4.3 ladder's first rung
+    # (meta.session_id) is in place before the next `lane resume`.
+    meta["session_id"] = sid
+    atomic.atomic_write_json(Path(meta["data_root"]) / "meta.json", meta)
     return {"copied": True, "to": str(copy),
             "size": copy.stat().st_size}
 
