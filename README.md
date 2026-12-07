@@ -41,6 +41,7 @@ The five most recent updates, newest first. Each line links to its
 commit, so you can see what changed lately without digging through the
 log:
 
+- **2026-12-07**: Lanes: `lane delete <slug>` removes a test or throwaway lane in one command (issue #125). It refuses while a live session sits inside the capsule and while the clone is dirty (pass `--force` to discard the work), then removes the clone with its clone-local branch and the data root including `artifacts/`, rebuilds the surviving lanes' Read denies, and prints exactly what was removed, with six tests written first ([commit](https://github.com/pqant/claude-continuity/commit/1030d6e)).
 - **2026-12-07**: Lanes: `lane suspend` is now fully optional (issue #124). Closing a lane session records the session id into the capsule's `meta.json` right after the transcript copy, exactly as suspend writes it, so `lane resume` after a normal close reopens the last session by id without a prior suspend; suspend remains available as the explicit checkpoint, a close without a successful copy records nothing, and the flag-off behavior stays byte-identical, with four tests written first ([commit](https://github.com/pqant/claude-continuity/commit/af9b0f5)).
 - **2026-12-06**: Lane flag cleanup: the installer no longer materializes `lanes_enabled` into the global config file. The install-time write seeded the built-in defaults into `~/.claude-continuity/config.json`, which put `"lanes_enabled": false` on disk there and contradicted the documented promise that the flag lives only in project `.claude/continuity.json` files; every global config save (install, configure, uninstall) now drops the key, so a stale entry left behind by 0.3.90 is cleaned on the next save, and a stale global key is still honored as a read layer until it is dropped, with five tests written first ([commit](https://github.com/pqant/claude-continuity/commit/4e95bc3)).
 - **2026-12-06**: Lanes: opt-in article capsules for a single repo, with new `lane add/list/suspend/resume/sync` commands. A lane pairs a local git clone pinned to a base commit with a directory-default-deny sparse checkout (the code side) and a data root that receives every article-state write (notes, artifacts, transcript copies, memories), so several article tasks run in parallel on one repo without touching the main checkout or each other's memory buckets. The feature opens only through the fail-closed, project-scoped `lanes_enabled` flag and carries two kill switches; with the flag off the behavior is byte-identical to the pre-lane build ([commit](https://github.com/pqant/claude-continuity/commit/caa2352)).
@@ -291,6 +292,7 @@ cc-continuity lane list             # lanes of this repo + the effective flag la
 cc-continuity lane suspend <slug>   # explicit checkpoint: id + transcript copy
 cc-continuity lane resume <slug>    # reopen by id (transcript ladder, ends by id)
 cc-continuity lane sync <slug>      # explicit code sync (fetch + merge --ff-only)
+cc-continuity lane delete <slug>    # one-command removal of a test/throwaway lane
 ```
 
 A slug is lowercase `[a-z0-9-]`, at most 22 characters, and starts and ends
@@ -305,6 +307,12 @@ raw transcript into the capsule's data root and records the session id into
 `meta.json`, so `lane resume` after a normal close reopens the last session by
 id without an explicit suspend. `lane suspend` remains available as an explicit
 checkpoint before a planned pause.
+
+Test and throwaway lanes are removed with `lane delete <slug>`: it refuses while
+a live session sits inside the capsule and while the clone is dirty (pass
+`--force` to discard uncommitted or untracked files), then removes the clone
+together with its clone-local branch and the data root including `artifacts/`,
+rebuilds the surviving lanes' Read denies, and prints exactly what was removed.
 
 | Surface | Where it lives | Isolation |
 |---|---|---|
