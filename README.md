@@ -41,6 +41,7 @@ The five most recent updates, newest first. Each line links to its
 commit, so you can see what changed lately without digging through the
 log:
 
+- **2026-12-07**: Lanes: `lane suspend/resume/sync/push/delete <slug>` resolve their slug from any working directory (issue #123). slug -> lane is a globally stored fact, so when the current directory's repo does not own the slug the command finds it in the global lane store, cd-s internally onto that capsule and runs the exact same code path there, printing the resolved repo and capsule; a slug shared by two repos refuses with both listed and the new `--repo <name>` picks one (also on `lane list`), the unknown-slug error stays unchanged, the opt-in gate is re-evaluated at the lane's own source repo, and `lane add` still creates only from inside its repo, with twelve tests (ten written first against the failing resolver) ([commit](https://github.com/pqant/claude-continuity/commit/6d1e8f2)).
 - **2026-12-07**: Lanes: `lane push <slug>` is the reviewed hand-off from a lane to the source repo (issue #122). The command shows the scoped `merge-base..lane/<slug>` diff and commit list, asks one explicit yes/no, and merges only on yes; it refuses while the main checkout is dirty beyond pre-declared local excludes, aborts a conflicting merge so the checkout stays byte-identical, and never consumes the lane branch, with six tests written first ([commit](https://github.com/pqant/claude-continuity/commit/52adc05)).
 - **2026-12-07**: Lanes: `lane delete <slug>` removes a test or throwaway lane in one command (issue #125). It refuses while a live session sits inside the capsule and while the clone is dirty (pass `--force` to discard the work), then removes the clone with its clone-local branch and the data root including `artifacts/`, rebuilds the surviving lanes' Read denies, and prints exactly what was removed, with six tests written first ([commit](https://github.com/pqant/claude-continuity/commit/1030d6e)).
 - **2026-12-07**: Lanes: `lane suspend` is now fully optional (issue #124). Closing a lane session records the session id into the capsule's `meta.json` right after the transcript copy, exactly as suspend writes it, so `lane resume` after a normal close reopens the last session by id without a prior suspend; suspend remains available as the explicit checkpoint, a close without a successful copy records nothing, and the flag-off behavior stays byte-identical, with four tests written first ([commit](https://github.com/pqant/claude-continuity/commit/af9b0f5)).
@@ -285,7 +286,7 @@ the main checkout (a lane session is guarded by deny rules against it), without
 cross-talk between lanes, and without polluting the parent project's memory
 buckets.
 
-Run the commands inside the source repo:
+Run the commands inside the source repo, or from any directory:
 
 ```bash
 cc-continuity lane add <slug>       # create the capsule at ~/.cc-lanes/<repo>/<repo>-<slug>
@@ -303,6 +304,14 @@ HEAD) and there is no auto-sync: `lane sync` applies upstream commits only when
 you ask, and only when the capsule carries no clone-side commits to lose. Slugs
 are never reused after a collision; mint a fresh `<slug>-retry-<letter>`
 instead.
+
+A lane is addressable from anywhere: when the current directory's repo does
+not own the slug, `suspend`, `resume`, `sync`, `push` and `delete` look it up
+in the global lane store, cd internally onto the capsule (the same code path a
+capsule invocation runs) and print the resolved repo and capsule. A slug held
+by two repos refuses with both listed, and `--repo <name>` picks one (also
+available on `lane list`); unknown slugs keep the same error, and `lane add`
+still creates only from inside its source repo.
 
 Closing a lane session is booked automatically: the SessionEnd path copies the
 raw transcript into the capsule's data root and records the session id into
