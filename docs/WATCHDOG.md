@@ -253,7 +253,7 @@ Detection (all per pass, one `ps` scan total):
    dir's NEWEST transcript by mtime — that file can belong to an OLDER
    conversation (a `--continue`/`--resume` replay re-serves an old
    tail, or a fresh process is read before its own transcript exists).
-   2026-09-30 incident: every fresh connector `claude` was killed ~5 s
+   2026-09-30 incident: every fresh workshop `claude` was killed ~5 s
    after launch against a 2-day-old marker. The guard: the process
    start ts (`ps -o etime= -p <pid>`, second-granular) is fetched ONLY
    for kill candidates; a marker older than start −
@@ -348,7 +348,7 @@ Phase 21's exit-hang killer and its GATE cleanup handle a **hung** CC and
 the session left behind. A *clean* `/exit` can leave a different zombie:
 the CC process exits normally, the record flips `off=True`, but the tmux
 **session survives on its orphaned progress-pane** — no CC, no restart
-(2026-09-30 13:47 connector incident: the session sat alive with nothing
+(2026-09-30 13:47 workshop incident: the session sat alive with nothing
 running in it). The daemon now sweeps these at the end of each full tick
 (`check_zombie_sessions`, 300 s cadence — the 5 s fast pass is
 exit-hang-only). A still-alive tmux session is killed only when **all**
