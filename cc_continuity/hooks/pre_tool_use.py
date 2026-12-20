@@ -31,7 +31,8 @@ def _dict(value: object) -> dict:
 def _lane_guard(ctx: HookContext) -> dict | None:
     """Item 12c (test T8, build B4): inside a lane dir, claude-mem SEARCH
     calls that are not scoped to the lane's own bucket are rejected (K9 -
-    the parent bucket is article 1's content and lanes never read it).
+    the parent bucket is the main project's content and lanes never read
+    it).
     Runs after the subagent skip (D5 keeps its scope) and BEFORE the
     rotation state machine, so a bucket leak is denied in every state.
     Gate order is the T1 contract: flag OFF -> the lane module is never

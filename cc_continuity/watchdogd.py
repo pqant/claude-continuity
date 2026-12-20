@@ -662,7 +662,7 @@ def read_transcript_entries(cwd: str,
     to its own old file), and attributing it to this session's CC is the
     2026-09-30 16:10 false-positive kill. A marker must live in THIS
     session's transcript.
-    Phase 21.3 (2026-10-01 connector-066 bug): when ``session_id`` is set
+    Phase 21.3 (2026-10-01 workshop-066 bug): when ``session_id`` is set
     but its ``<sid>.jsonl`` is MISSING, the id is STALE — CC took a new
     session id on a --resume/rotation without cc-continuity updating
     state.json. Giving up (None) is exactly the exit-hang killer bug: it
@@ -754,7 +754,7 @@ def session_ended_on_disk(key: str, nnn: int) -> bool:
     """Phase 26 (A fix b, read-side): True when the record's ledger
     chain ends with ``session_end`` — the named session is over even
     though state.json may still say ACTIVE/off=False (a non-resume exit
-    reason never flips ``off`` — the 2026-10-01 connector 001-008/
+    reason never flips ``off`` — the 2026-10-01 workshop 001-008/
     011-014/066 cohort: 13 UNRESOLVABLEs per 300 s tick).
 
     The daemon's own entries (``_DAEMON_TYPES`` + watchdog-sourced
@@ -1392,7 +1392,7 @@ def tick(ctx: TickCtx) -> dict:
         # Phase 26 (A fix b, read-side): ledger chain ends with
         # session_end → the named session is over; state.json may still
         # say ACTIVE/off=False (a non-resume exit reason never flips
-        # off — the 2026-10-01 connector cohort). Not monitored: no
+        # off — the 2026-10-01 workshop cohort). Not monitored: no
         # entry, no unresolvable event. The kill paths (check_exit_hangs
         # / check_zombie_sessions) do NOT use this skip — their
         # live-record passes stay intact (Phase 21/23).
@@ -1454,7 +1454,7 @@ def tick(ctx: TickCtx) -> dict:
                 and _try_recover_400(ctx, key, nnn, rec, target, line)):
             continue
 
-        # BUG-6 (cp-263, connector-258): the verified-checkpoint variant.
+        # BUG-6 (cp-263, workshop-258): the verified-checkpoint variant.
         # classify() row 7 SKIPs everything outside ACTIVE/WARNED, so a
         # rotation-stalled CHECKPOINT_VERIFIED + turn_active record never
         # reached the pre-nudge scan above and recovery was unreachable
@@ -1545,7 +1545,7 @@ def tick(ctx: TickCtx) -> dict:
 
 def _try_recover_400(ctx: TickCtx, key: str, nnn: int, rec: dict,
                      target: str, line: dict) -> bool:
-    """Durum A (context-400 brick, connector-258): the Stop hook NEVER
+    """Durum A (context-400 brick, workshop-258): the Stop hook NEVER
     fired on the 400 turn, the pane sits frozen and the status-line
     metric starves every ratio guard - detect the synthetic-400
     transcript tail and drive deterministic recovery (checkpoint +
@@ -1758,7 +1758,7 @@ def check_zombie_sessions(ctx: TickCtx, line: dict) -> list[dict]:
     # many stale off=False records whose tmux_session is dead, the prefix
     # fallback ("exactly one live cc-<slug> pane") resolves ALL of them to
     # the one orphaned pane and would shield it from cleanup forever
-    # (2026-10-01 connector-3fe6: dead records 001-014/066 all fell back
+    # (2026-10-01 workshop-3fe6: dead records 001-014/066 all fell back
     # to the no-CC 3fe6 pane and blocked check_zombie_sessions). A pane a
     # live record is truly using holds a CC — condition (4) already
     # protects those; only the direct field is a real ownership claim here.

@@ -756,7 +756,7 @@ def run_animator(window_id: str | None = None, *, _frames=None,
                                 # settling reply HOLDS the flag: killing
                                 # it here buried every genuine reply
                                 # blink younger than the window (live
-                                # incident 2026-11-08 11:37: connector
+                                # incident 2026-11-08 11:37: workshop
                                 # answer armed at 11:37:06, flag cleared
                                 # within a second, tab never lit).
                                 raw = reply_read(sd, 0.0, t)

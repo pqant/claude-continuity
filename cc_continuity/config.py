@@ -125,7 +125,7 @@ DEFAULTS: dict = {
     # behavioral churn guard (which would still let 2 through). The
     # ledger entry is still appended (audit data).
     "session_end_push_suppress_projects": [],
-    # Lane mode (article capsules, spec 2026-12-02-lane-isolation Design 8):
+    # Lane mode (spec 2026-12-02-lane-isolation Design 8):
     # PROJECT-scoped opt-in - the key belongs ONLY in project
     # .claude/continuity.json files (the main checkout + each lane clone),
     # NEVER in the global config.json (8.1b). Fail-closed typed reader
@@ -259,7 +259,7 @@ def turn_clock(cfg: dict) -> bool:
 
 
 def lanes_enabled(cfg: dict) -> bool:
-    """Whether lane mode (article capsules) is ON for this project.
+    """Whether lane mode is ON for this project.
 
     Opt-in, PROJECT-scoped only (Design 8.1b): the key belongs in the
     project ``.claude/continuity.json`` files, never in the global

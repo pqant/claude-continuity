@@ -428,7 +428,7 @@ def _pane_bound_sid(payload_sid, payload=None):
     issue #42 evidence). The binding must not predate the payload record's
     creation (same-pane sequential claude must not inherit the previous
     session's binding). The bound record's project must match the
-    payload's project (BUG-2, connector-258: pane ids are renumbered on
+    payload's project (BUG-2, workshop-258: pane ids are renumbered on
     tmux-server restart, so a foreign project's stamp used to retarget
     this render onto the wrong session; without a payload record the
     comparison falls back to the payload's workspace.project_dir/cwd).
@@ -456,7 +456,7 @@ def _pane_bound_sid(payload_sid, payload=None):
             or bound.get("state") not in _RETARGET_STATES):
         return None
     payload_rec = find_session_by_id(payload_sid)
-    # BUG-2 (connector-258) cross-project gate: reject only when BOTH
+    # BUG-2 (workshop-258) cross-project gate: reject only when BOTH
     # project keys are known and differ (unknown -> today's behavior).
     bound_key = bound.get("project_key")
     payload_key = (payload_rec.get("project_key")

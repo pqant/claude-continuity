@@ -439,7 +439,7 @@ def _successor_name(key: str, nnn: int, old_name: str) -> str:
     ran, else the claim allocator's next name (F14 path). The fallback
     mirrors bootstrap.try_claim's mint exactly — max(counter, nnn) + 1 — or
     the pane title and ledger freeze a prediction the claim never mints
-    (BUG-10: pane said connector-259, real session was 267)."""
+    (BUG-10: pane said workshop-259, real session was 267)."""
     rec = _find_successor_rec(key, old_name)
     if rec is not None:
         return rec["name"]
@@ -627,7 +627,7 @@ def _title_missing(pane: str, name_new: str, *,
                    capture=capture_pane_text) -> bool:
     """True when capture-pane PROVES the pane has not been renamed yet.
     Unknown (empty/failed capture) → False: never re-type ``/rename`` blind
-    (live incident 2026-11-03 connector-149: attempt 2 re-typed /rename
+    (live incident 2026-11-03 workshop-149: attempt 2 re-typed /rename
     while CC was mid-command, the Enter was swallowed, the pasted prompt
     concatenated onto it, and CC renamed the session to the garbage string).
     """

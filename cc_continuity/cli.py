@@ -326,7 +326,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_lane_add = lane_sub.add_parser(
         "add", help="create a lane capsule for <slug> in this repo")
     p_lane_add.add_argument("slug",
-                            help="article slug: [a-z0-9-], <=22 chars, "
+                            help="lane slug: [a-z0-9-], <=22 chars, "
                                  "ends in a letter")
     p_lane_add.add_argument("--base", default=None,
                             help="base sha (default: HEAD)")
@@ -419,7 +419,7 @@ def _late_attach(root: Path, key: str, metric: dict | None) -> dict | None:
 
     The status line's runtime marker carries the live session id even for
     unregistered conversations (e.g. a process started before the Phase 27
-    resume registration — 2026-10-03 connector a7c36f64). Returns the
+    resume registration — 2026-10-03 live case a7c36f64). Returns the
     fresh state record, or None when no marker/sid is available.
     """
     sid = metric.get("session_id") if metric else None

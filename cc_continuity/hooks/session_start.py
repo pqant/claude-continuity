@@ -40,7 +40,7 @@ def _step(source: str, step: str, t0: float, **fields) -> None:
     line per milestone (``session_start source=clear step=claim-result
     claim=yes ms=42``). If the hook ever hangs again, the LAST step line in
     events.log names the milestone it never came back from (the 2026-11-03
-    connector-149 hang left no breadcrumb at all)."""
+    workshop-149 hang left no breadcrumb at all)."""
     extra = "".join(f" {k}={v}" for k, v in fields.items())
     ms = int((time.monotonic() - t0) * 1000)
     log_event(f"session_start source={source} step={step}{extra} ms={ms}")
@@ -100,7 +100,7 @@ def handle(ctx: HookContext) -> dict | None:
         # Phase 27: a resumed conversation with NO matching record runs
         # unmonitored — CC's native auto-resume (lastSessionId) abandons
         # the startup session ~5 s after launch and the old conversation
-        # has no record of its own (2026-10-02: connector 067-071,
+        # has no record of its own (2026-10-02: workshop 067-071,
         # a7c36f64 unmonitored for 3 weeks). Register it.
         cwd = ctx.payload.get("cwd")
         session_id = ctx.payload.get("session_id")

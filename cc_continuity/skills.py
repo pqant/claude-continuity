@@ -8,7 +8,7 @@ the search phrase, passed straight to ``cc-continuity search`` (issue #97).
 rotate/off/on/excellence carry ``disable-model-invocation: true``
 so the model can never toggle continuity on its own (PRD §16).
 Uninstall removes EXACTLY these eight directories; foreign skills
-(e.g. graphify) are never touched.
+(e.g. third-party skills) are never touched.
 """
 
 from __future__ import annotations

@@ -1,13 +1,12 @@
-"""Context-400 brick recovery (connector-258, 2026-11-22).
+"""Context-400 brick recovery (live incident, 2026-11-22).
 
-Evidence (read-only, under $HOME - never delete): the connector session
-258 ledger (``~/.claude-continuity/projects/connector-59910243/sessions/
-258/ledger.jsonl``) shows the Stop hook NEVER fired on the context-400
+Evidence (read-only, under $HOME - never delete): the incident session's
+ledger (``~/.claude-continuity/projects/<project-key>/sessions/<n>/
+ledger.jsonl``) shows the Stop hook NEVER fired on the context-400
 turn (no ``stop`` entries after the trailing ``user_prompt`` rows - only
 ``watchdog_freeze`` + ``session_end``), and the transcript
-(``~/.claude/projects/-Users-eralp-arid-connector/
-64329cd9-5e27-4f5c-807b-d651f382f4eb.jsonl``, rows 433/438/454) carries
-the signature: a ``type == "assistant"`` record whose ``message`` has
+(``~/.claude/projects/<cc-project-key>/<sid>.jsonl``, rows 433/438/454)
+carries the signature: a ``type == "assistant"`` record whose ``message`` has
 ``model == "<synthetic>"`` and a text block
 ``API Error: 400 This model's maximum context length is 262144 tokens.
 However, you requested 32000 output tokens and your prompt contains at
@@ -50,7 +49,7 @@ _INPUT_RE = re.compile(r"at least (\d+) input tokens")
 
 #: The states recovery may drive (anything else - a rotation already in
 #: flight, a terminal session - is a no-op skip).
-# Issue #100 (connector-280 live): HANDOFF_REQUESTED joins the set - the
+# Issue #100 (workshop-280 live): HANDOFF_REQUESTED joins the set - the
 # hard-limit gate parks the session there, the model writes the draft and
 # the turn then dies on a 400 (no Stop hook); recover_400's documented
 # route starts from exactly this state (advance() is idempotent there).
@@ -127,7 +126,7 @@ def scan_tail_400(path: Path | str | None) -> dict | None:
     Only the newest assistant record is examined - a ``user`` record after
     it means a new prompt arrived and the brick is broken; trailing
     ``system``/``last-prompt``/``file-history-snapshot`` records are not
-    assistant records and are skipped (connector-258 tail shape).
+    assistant records and are skipped (workshop-258 tail shape).
     """
     if path is None:
         return None
@@ -184,7 +183,7 @@ def _fresh_prompt_after_checkpoint(key: str, nnn: int) -> bool:
     user re-attached a verified checkpoint and typed again, then the API
     400'd the turn (Stop never fires, pane freezes). The ledger is the
     single source: state.json "updated" is unreliable (UserPromptSubmit
-    touches it without a state change). BUG-8 (cp-265 live, connector-258):
+    touches it without a state change). BUG-8 (cp-265 live, workshop-258):
     a deferred rotation re-stamps with an out-of-band ``ROTATING ->
     CHECKPOINT_VERIFIED`` revert; that rollback is NOT a new verification,
     so such entries never move ``verified_ts`` (they used to bury the

@@ -150,7 +150,7 @@ def register_session(cwd, session_id: str, *, cfg: dict,
     Phase 28: ``cc-continuity checkpoint`` / ``request-rotation`` run in
     a session whose conversation was never registered (e.g. a process
     started before the Phase 27 resume registration — 2026-10-03
-    connector a7c36f64, unmonitored at 72%). Creates its record the way
+    live case a7c36f64, unmonitored at 72%). Creates its record the way
     the SessionStart hook does — per-operation locking, since the helpers
     take the project lock themselves and a wrapping ``lock.held`` would
     self-deadlock (flock is not re-entrant): counter name (unless
@@ -284,7 +284,7 @@ def _pane_record_dead(rec: dict, *, runner=subprocess.run) -> bool:
 
 
 def _record_ghost(key: str, rec: dict) -> bool:
-    """Issue #108 (connector-296 live): the ghost invariant. A record that
+    """Issue #108 (workshop-296 live): the ghost invariant. A record that
     never had a conversation (no ``user_prompt`` ledger entry - the check
     the CLI repair ghost-off already uses) and whose own sid reports no
     liveness (statusline metric absent/stale - the probe
@@ -364,14 +364,14 @@ def try_claim(key: str, *, new_session_id: str, cfg: dict,
     reuse = _find_reusable_successor(pref, key, old["name"])
     corpse = _find_dead_successor(pref, key, old["name"]) if reuse is None else None
     if reuse is not None or corpse is not None:
-        # BUG-10 (connector 258/259 live): this claim's own never-attached
+        # BUG-10 (workshop 258/259 live): this claim's own never-attached
         # successor already sits at its index - adopt it (standing "no
         # session index jumping" rule) instead of minting a second name.
         # Issue #98 adds the attached-then-killed ACTIVE variant, adopted
         # the same way after its recorded pane is probed dead.
         nnn_new = int((reuse or corpse)["nnn"])
         name_new = (reuse or corpse)["name"]
-        # Issue #99 (connector-280 live): the successor may carry the
+        # Issue #99 (workshop-280 live): the successor may carry the
         # off=True marking its abandoned startup got from
         # SessionEnd(reason=resume) (regression 2026-09-27 047). Adoption
         # makes this record the live session, so clear off in the same
@@ -448,7 +448,7 @@ def try_reuse_stalled(key: str, *, new_session_id: str, cfg: dict,
                       allow_same_sid: bool = False) -> dict | None:
     """Re-attach a fresh startup to a STALLED successor — same index.
 
-    The 2026-11-03 connector incident: the rotator's RESUME Enter was
+    The 2026-11-03 workshop incident: the rotator's RESUME Enter was
     swallowed by a busy CC, the successor sat BOOTSTRAPPING with a dead sid,
     and every pane restart minted a new empty record (152/153/154 behind a
     stuck 151). User directive: that index creep must never happen again.

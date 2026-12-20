@@ -112,7 +112,7 @@ def _parse_headings(text: str) -> list[tuple[int, str]]:
 def _norm_title(title: str) -> str:
     """Fold typographic dashes to ASCII hyphen for template matching only.
 
-    Issue #101 (connector-280 live): the template carries an em dash
+    Issue #101 (workshop-280 live): the template carries an em dash
     (U+2014) in the middle of "Rejected Approaches <dash> Do Not Repeat"; a
     model obeying a no-em-dash writing rule emits the hyphen variant, and
     strict equality then called the section both missing AND unexpected,

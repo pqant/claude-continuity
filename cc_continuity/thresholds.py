@@ -6,7 +6,7 @@ Ratio source is the status-line metric (PRD §7/F5); the fresh payload
 ratio is authoritative. A missing or > 10-minute-old metric is "unknown"
 for the payload path - but a frozen pane stops rendering, so the metric
 freezes at its last value and every ratio-driven guard parks on None
-(the context-400 brick, connector-258). The stale path therefore first
+(the context-400 brick, workshop-258). The stale path therefore first
 tries the transcript-side METRIC_FLOOR (overflow.estimate_ratio over the
 live JSONL usage, see Durum A); only when that finds nothing does it log
 METRIC_STALE and return None.
