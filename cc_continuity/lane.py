@@ -1,10 +1,10 @@
 """Lane capsules (lane-isolation spec Design 1-13, round-14-ek-11 canon).
 
-A lane is one article capsule: a local git clone of the article repo with a
-DIRECTORY-default-deny sparse-checkout (the article-1 read seal, K2/C82/C87)
-plus a data root that receives every article-state write (Design 9) and its
-own work repo (Design 10). The clone never holds article notes; the data
-root never holds code.
+A lane is one workstream capsule: a local git clone of the source repo with
+a DIRECTORY-default-deny sparse-checkout (the read seal, K2/C82/C87) plus a
+data root that receives every task-state write (Design 9) and its own work
+repo (Design 10). The clone never holds task notes; the data root never
+holds code.
 
 Everything here is opt-in. Each CLI entry passes the ``lanes_enabled`` gate
 (Design 8.2): with the flag OFF every ``lane`` subcommand prints the single
@@ -44,54 +44,74 @@ DISABLED_MSG = ("lane mode is disabled; set lanes_enabled=true in "
 DATA_ROOT_DIRS = ("artifacts", "automem", "transcripts", "env", "backups",
                   "notes", "local_mem", "work")
 
-#: Design 2 (round-14-ek-5 C87 whole set, measured clean on git 2.56.1,
-#: appendix R23): directory-default-deny - `memory/` and `docs/local_mem/`
-#: are excluded as DIRECTORIES and only the 4 ARAC BILGISI files are
-#: re-included by name, so notes the main chain commits LATER are excluded
-#: automatically (C81/C82; `docs/weekly-reports/` per the approved C93
-#: classification). Byte-identical to the pilot A/B clone (P1-P9 PASS).
-SPARSE_PATTERN = [
-    "/*",
-    "!/memory/*",
-    "/memory/llm-test-mandatory.md",
-    "/memory/paperforge-pipeline-runger.md",
-    "/memory/paperforge-red-blocks-mandatory.md",
-    "/memory/user-info.md",
-    "!/docs/local_mem/",
-    "!/experiments/",
-    "!/output/",
-    "!/graphify-out/",
-    "!/paper.*",
-    "!/docs/asama3-*",
-    "!/docs/weekly-reports/",
-]
-
-#: meta.json records both lists so `lane sync` re-applies the same set (C87).
-SPARSE_ALLOWLIST = [
-    "memory/llm-test-mandatory.md",
-    "memory/paperforge-pipeline-runger.md",
-    "memory/paperforge-red-blocks-mandatory.md",
-    "memory/user-info.md",
-]
-SPARSE_DENYLIST = [
+#: Design 2 (C87 whole set; 0.3.96 public-trace purge): the sealed path set
+#: is PROJECT knowledge, not shipped code. Directory-default-deny: deny
+#: entries are excluded as DIRECTORIES (the memory entry keeps its
+#: except-allowlist form) and only the named keep files are re-included, so
+#: notes the main chain commits LATER are excluded automatically (C81/C82).
+#: The source repo's project flag may REPLACE any dimension via
+#: ``lane_seal_deny`` / ``lane_seal_keep`` / ``lane_bash_allow`` /
+#: ``lane_skill_off``; the shipped default below is deliberately generic and
+#: must stay free of any private project's layout or toolchain.
+_DEFAULT_SEAL_DENY = [
     "memory/* (except allowlist)",
     "docs/local_mem/",
-    "experiments/",
+    "notes/",
+    "drafts/",
+    "data/",
     "output/",
-    "graphify-out/",
-    "paper.*",
-    "docs/asama3-*",
-    "docs/weekly-reports/",
+    "results/",
+    "reports/",
 ]
+_DEFAULT_SEAL_KEEP: list[str] = []
+_DEFAULT_BASH_ALLOW: list[str] = []
+_DEFAULT_SKILL_OFF: list[str] = []
+
+
+def _str_list(value) -> list[str] | None:
+    """Fail-closed typed reader: a list of non-empty strings, else None."""
+    if isinstance(value, list) and all(isinstance(v, str) and v
+                                       for v in value):
+        return list(value)
+    return None
+
+
+def _lane_seal(root: str | Path) -> dict:
+    """Effective seal of a source repo (0.3.96): each project-flag key
+    replaces exactly its own dimension, anything missing or malformed keeps
+    the generic shipped default."""
+    flag = _read_meta(Path(root) / ".claude" / "continuity.json") or {}
+
+    def pick(key: str, default: list[str]) -> list[str]:
+        got = _str_list(flag.get(key))
+        return got if got is not None else list(default)
+
+    return {"deny": pick("lane_seal_deny", _DEFAULT_SEAL_DENY),
+            "keep": pick("lane_seal_keep", _DEFAULT_SEAL_KEEP),
+            "bash_allow": pick("lane_bash_allow", _DEFAULT_BASH_ALLOW),
+            "skill_off": pick("lane_skill_off", _DEFAULT_SKILL_OFF)}
+
+
+def _build_sparse_pattern(deny: list[str], keep: list[str]) -> list[str]:
+    """git sparse-checkout (no-cone) pattern for a seal (C87 form): the
+    whole tree is denied, deny entries come back as excluded directories
+    (the memory entry keeps its glob), keep entries return as files."""
+    pattern = ["/*"]
+    for d in deny:
+        pattern.append("!/" + d.split(" ")[0])
+    for k in keep:
+        pattern.append("/" + k)
+    return pattern
 
 #: Design 2: lane artifacts stay git-invisible so the clone's porcelain
 #: stays stable (C71/C75). The pilot's extra `venv` line belonged to the
 #: retired venv-symlink plan (C59) and is NOT re-created.
 _EXCLUDE_LINES = (".claude/", "CLAUDE.local.md")
 
-#: Design 1 (round-14 revision of C35): ≤ 22 chars (the `connector-` prefix
-#: is 10 and claude-mem truncates at 32, C67); ENDS IN A LETTER, never a
-#: digit (a trailing `-NN` parses as a session number, C65/C68).
+#: Design 1 (round-14 revision of C35): ≤ 22 chars (the `<repo>-` prefix
+#: plus a long repo name can still hit claude-mem's 32-char truncation,
+#: C67); ENDS IN A LETTER, never a digit (a trailing `-NN` parses as a
+#: session number, C65/C68).
 _MAX_SLUG = 22
 _SLUG_RE = re.compile(r"[a-z]|[a-z][a-z0-9-]*[a-z]")
 
@@ -125,13 +145,13 @@ _EDIT_ALLOWED_DIRS = ("artifacts", "automem", "notes", "local_mem", "work")
 #: plain-file instruction, NO skills directory EVER created - any
 #: directory-form skills entry marks the mcp-needs-auth cache, C102/C104).
 _LOCAL_MD = """# Lane capsule routing (lane {slug}, base-sha {base8})
-- This clone is READ-ONLY for tracked files. All article writing goes to the data root {dr}/:
-  - article notes and STATE-*/HANDOFF-* files -> {dr}/notes/ (NEVER memory/ or docs/local_mem/ here)
+- This clone is READ-ONLY for tracked files. All workstream writing goes to the data root {dr}/:
+  - task notes and STATE-*/HANDOFF-* files -> {dr}/notes/ (NEVER memory/ or docs/local_mem/ here)
   - session dump (lane-save): whenever a session summary/dump is asked for (the former compact-save skill), write the FULL session dump as a new markdown file {dr}/local_mem/{{TIMESTAMP}}.md (YYYYMMDD-HHMMSS naming) BEFORE the context is trimmed; this lane has NO skills directory - this routing line is the only mechanism (round 14-ek-11); NEVER write docs/local_mem/ here
-  - article text + experiment code + data -> {dr}/work/ (its own git repo); EVERY git command for that repo must carry `-C {dr}/work`
+  - task text + experiment code + data -> {dr}/work/ (its own git repo); EVERY git command for that repo must carry `-C {dr}/work`
 - Pipeline runs must pass `--output-dir {dr}/artifacts`.
 - The Qdrant corpus is a SHARED tool: never run `index_corpus*` (corpus indexing) from inside the lane - corpus writes belong to the main chain.
-- Do not read article paths from git history with `git show` / `git log -p` (article-1 state lives there; reading it is out of scope).
+- Do not read sealed paths from git history with `git show` / `git log -p` (parent-project state lives there; reading it is out of scope).
 """
 
 
@@ -262,8 +282,11 @@ def lane_add(cwd: str | Path, slug: str, base: str | None = None, *,
             detail = (getattr(r, "stderr", "") or getattr(r, "stdout", "") or "").strip()
             raise LaneError(f"git clone --local failed: {detail}")
         made_clone = True
-        # non-cone include-semantics + skip-worktree per C78/C79
-        _git(runner, "sparse-checkout", "set", "--no-cone", *SPARSE_PATTERN,
+        # non-cone include-semantics + skip-worktree per C78/C79; the seal
+        # is project knowledge (0.3.96): flag replaces, default is generic
+        seal = _lane_seal(root)
+        pattern = _build_sparse_pattern(seal["deny"], seal["keep"])
+        _git(runner, "sparse-checkout", "set", "--no-cone", *pattern,
              cwd=cl)
         _git(runner, "checkout", "-b", f"lane/{slug}", base, cwd=cl)
         _append_exclude(cl)
@@ -271,12 +294,13 @@ def lane_add(cwd: str | Path, slug: str, base: str | None = None, *,
         made_dr = True
         for d in DATA_ROOT_DIRS:
             (dr / d).mkdir(parents=True, exist_ok=True)
-        # Design 10: the article's own text/code/data/notes version in their
-        # own repo (CLAUDE.local.md routes every work git command to -C it).
+        # Design 10: the workstream's own text/code/data/notes version in
+        # their own repo (CLAUDE.local.md routes every work git command to
+        # -C it).
         _git(runner, "-c", "init.defaultBranch=main", "init", str(dr / "work"),
              cwd=dr)
         # Design 3/9/13 artifacts + the project-scoped flag file (8.1b)
-        _write_lane_settings(repo, root, cl, dr, slug)
+        _write_lane_settings(repo, root, cl, dr, slug, seal)
         _write_lane_local_md(cl, dr, slug, base)
         _write_clone_flag(cl)
         meta = {
@@ -289,9 +313,9 @@ def lane_add(cwd: str | Path, slug: str, base: str | None = None, *,
             "base_sha": base,
             "branch": f"lane/{slug}",
             "created_utc": datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
-            "sparse_pattern": list(SPARSE_PATTERN),
-            "sparse_allowlist": list(SPARSE_ALLOWLIST),
-            "sparse_denylist": list(SPARSE_DENYLIST),
+            "sparse_pattern": list(pattern),
+            "sparse_allowlist": list(seal["keep"]),
+            "sparse_denylist": list(seal["deny"]),
             "session_id": None,
             "settings": "<clone>/.claude/settings.local.json",
             "lane_add": "cc-continuity lane add (Design 1/2/3/5.1/9/10/13)",
@@ -370,12 +394,18 @@ def _lane_read_denies(repo: str, slug: str) -> list[str]:
 
 
 def _settings_obj(repo: str, main_root: Path, clone: Path, dr: Path,
-                  sibling_slugs: list[str]) -> dict:
-    """The Design 3 permission file, structurally byte-identical to the
-    pilot A/B settings.local.json that passed P1-P9 (key order included).
-    The deny list is deterministic: fixed base denies, then every sibling's
-    Read quartet (sorted), then the claude-mem search six (K9) and the pip
-    four (C43)."""
+                  sibling_slugs: list[str],
+                  seal: dict | None = None) -> dict:
+    """The Design 3 permission file. The deny list is deterministic: fixed
+    base denies, then every sibling's Read quartet (sorted), then the
+    claude-mem search six (K9) and the pip four (C43). Project-specific
+    extras (work scripts, skill-off list) come ONLY from the seal (0.3.96):
+    the shipped template carries no private toolchain."""
+    if seal is None:
+        seal = {"deny": list(_DEFAULT_SEAL_DENY),
+                "keep": list(_DEFAULT_SEAL_KEEP),
+                "bash_allow": list(_DEFAULT_BASH_ALLOW),
+                "skill_off": list(_DEFAULT_SKILL_OFF)}
     denies = [
         f"Edit(//{clone}/**)",                      # the capsule itself
         f"Edit(//{main_root}/**)",                  # the main checkout
@@ -394,10 +424,11 @@ def _settings_obj(repo: str, main_root: Path, clone: Path, dr: Path,
         "Bash(ls *)", "Bash(mkdir *)", "Bash(du *)", "Bash(tail *)",
         "Bash(ps *)", "Bash(sleep *)", "Bash(python3 *)",
         "Bash(./venv/bin/python *)", "Bash(./venv/bin/pytest *)",
-        "Bash(scripts/paperforge/run_remote.sh *)",
-        "Bash(bash scripts/paperforge/run_remote.sh *)",
-        "Bash(pdflatex *)", "Bash(shasum *)",
+        "Bash(shasum *)",
     ]
+    for s in seal["bash_allow"]:
+        allows.append(f"Bash({s} *)")
+        allows.append(f"Bash(bash {s} *)")
     allows += _MCP_ALLOW
     return {
         "permissions": {
@@ -405,8 +436,9 @@ def _settings_obj(repo: str, main_root: Path, clone: Path, dr: Path,
             "allow": allows,
             "additionalDirectories": [str(dr / d) for d in _EDIT_ALLOWED_DIRS],
         },
-        # G1/C72: a bare clone would re-expose the USER-global graphify skill
-        "skillOverrides": {"graphify": "off"},
+        # G1/C72: skills that would re-expose parent-project context are
+        # switched off per project via lane_skill_off (0.3.96)
+        "skillOverrides": {s: "off" for s in seal["skill_off"]},
         # MUST be explicit (Design 3): survives any future CC memory rule
         "autoMemoryDirectory": str(dr / "automem"),
     }
@@ -421,14 +453,14 @@ def _write_settings_file(clone: Path, obj: dict) -> None:
 
 
 def _write_lane_settings(repo: str, main_root: Path, clone: Path, dr: Path,
-                         slug: str) -> None:
+                         slug: str, seal: dict) -> None:
     """The new capsule carries the Read denies of every EXISTING lane
     (called before its own meta.json lands, so its own quartet is
     excluded)."""
     siblings = [m["slug"] for m in _iter_lane_metas(repo)
                 if isinstance(m.get("slug"), str) and m["slug"] != slug]
     _write_settings_file(clone, _settings_obj(repo, main_root, clone, dr,
-                                              siblings))
+                                              siblings, seal))
 
 
 def _update_sibling_settings(repo: str, new_slug: str | None = None) -> None:
@@ -449,7 +481,8 @@ def _update_sibling_settings(repo: str, new_slug: str | None = None) -> None:
         dr = Path(m.get("data_root") or lane_data_root(repo, s))
         _write_settings_file(
             cl, _settings_obj(repo, Path(m["source_repo"]), cl, dr,
-                              [x for x in all_slugs if x != s]))
+                              [x for x in all_slugs if x != s],
+                              _lane_seal(Path(m["source_repo"]))))
 
 
 def _write_lane_local_md(clone: Path, dr: Path, slug: str, base: str) -> None:
@@ -753,8 +786,8 @@ def lane_sync(cwd: str | Path, slug: str, *, runner=subprocess.run,
 
 #: The six claude-mem search tools of the pilot deny set (K9). They return
 #: to the allow set only through the item-12c seal below: a lane session may
-#: search ITS OWN bucket, nothing else (the parent bucket is article 1's
-#: content and lanes never read it).
+#: search ITS OWN bucket, nothing else (the parent bucket is the main
+#: checkout's content and lanes never read it).
 CLAUDE_MEM_SEARCH_TOOLS = frozenset({
     "mcp__plugin_claude-mem_mcp-search__search",
     "mcp__plugin_claude-mem_mcp-search__timeline",
@@ -786,7 +819,8 @@ def lane_push(cwd: str | Path, slug: str, *, runner=subprocess.run,
     kept INSIDE the automation. ORDER: (4) refuse while the main checkout is
     dirty beyond the pre-declared local exclude (the tool's own project flag
     file) BEFORE anything else runs - the source is the shared base for all
-    lanes and article 1's live checkout; (1) fetch the clone's ``lane/<slug>``
+    lanes and the main checkout's live work; (1) fetch the clone's
+    ``lane/<slug>``
     (the branch lives only in the clone) and show the scoped
     ``merge-base..lane`` diff plus the commit list; (2) ask one yes/no - not
     even asked when there is nothing to hand off; (3) merge only on yes, on
