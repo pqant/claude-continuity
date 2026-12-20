@@ -38,12 +38,12 @@ def test_cc_projects_name_matches_cc_normalization():
     The old rule dropped the dot, so every canonical lookup read a PHANTOM
     dir (acceptance log accept-C-20261206 holds the measured evidence)."""
     assert lane._cc_projects_name(
-        Path("/Users/test/.cc-lanes/connector/connector-c")
-    ) == "-Users-test--cc-lanes-connector-connector-c"
+        Path("/Users/test/.cc-lanes/workshop/workshop-c")
+    ) == "-Users-test--cc-lanes-workshop-workshop-c"
     # a dotless path (main checkout) keeps the old behavior EXACTLY
     assert lane._cc_projects_name(
-        Path("/Users/test/arid/connector")
-    ) == "-Users-test-arid-connector"
+        Path("/Users/test/arid/workshop")
+    ) == "-Users-test-arid-workshop"
 
 
 def _runner_ok(calls):
@@ -191,7 +191,7 @@ def test_resume_passes_when_pids_are_elsewhere(lane_env, tmp_path,
 
 def test_add_refused_when_live_claude_on_capsule_paths(lane_env):
     # guard fires before anything is created (reviewer: lane add included)
-    cl = lane.clone_dir("connector", "alpha")
+    cl = lane.clone_dir("workshop", "alpha")
     calls = []
     runner = _runner_live(calls, ["4545"], [_cwd_line(4545, str(cl))])
     with pytest.raises(lane.LaneError) as ei:
@@ -275,9 +275,10 @@ def test_sync_ff_records_pair_and_seal_survives(lane_env, src):
     assert (cl / "new_code.py").is_file()
     # the whole-set seal survives sync (C81/C82/C87)
     assert not (cl / "memory" / "MEMORY.md").exists()
-    assert not (cl / "experiments").exists()
+    assert not (cl / "notes").exists()
     assert (cl / ".git" / "info" / "sparse-checkout").read_text().split() \
-        == lane.SPARSE_PATTERN
+        == lane._build_sparse_pattern(lane._DEFAULT_SEAL_DENY,
+                                      lane._DEFAULT_SEAL_KEEP)
     assert _git(cl, "status", "--porcelain") == ""
     on_disk = json.loads((Path(meta["data_root"]) / "meta.json")
                          .read_text(encoding="utf-8"))
@@ -326,7 +327,7 @@ def test_delete_clean_lane_removes_all_and_slug_reusable(lane_env):
     r = lane.lane_delete(Path.cwd(), "alpha")
     assert not cl.exists() and not dr.exists()
     # `lane list` shows no trace (dir-is-lane: gone with the data root)
-    assert lane._iter_lane_metas("connector") == []
+    assert lane._iter_lane_metas("workshop") == []
     # the branch lived ONLY inside the clone - clone removal is branch
     # removal, so the collision guard of lane add passes on a fresh add
     again = lane.lane_add(Path.cwd(), "alpha")
@@ -386,8 +387,8 @@ def test_delete_rebuilds_sibling_read_denies(lane_env):
     settings_b = (Path(meta_b["clone_path"]) / ".claude"
                   / "settings.local.json")
     from cc_continuity import paths, project
-    cl_a = lane.clone_dir("connector", "alpha")
-    dr_a = lane.lane_data_root("connector", "alpha")
+    cl_a = lane.clone_dir("workshop", "alpha")
+    dr_a = lane.lane_data_root("workshop", "alpha")
     # the four locations alpha owns: clone, data root, cc bucket, CC dir
     markers = [str(cl_a), str(dr_a),
                project.project_key_for_root(cl_a),

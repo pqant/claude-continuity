@@ -52,7 +52,7 @@ def seeded_home(fake_home):
     (h / ".claude" / "settings.json").write_text(
         json.dumps(seed_settings, indent=2, ensure_ascii=False) + "\n",
         encoding="utf-8")
-    (h / ".claude" / "CLAUDE.md").write_text("# graphify\n- skill\n",
+    (h / ".claude" / "CLAUDE.md").write_text("# demo\n- skill\n",
                                              encoding="utf-8")
     dot = h / "dotfiles" / "zshrc"
     dot.parent.mkdir(parents=True)
@@ -64,8 +64,8 @@ def seeded_home(fake_home):
 def test_byte_for_byte_roundtrip_on_seeded_home(seeded_home):
     h = seeded_home
     # foreign skill present BEFORE install: must survive uninstall
-    (h / ".claude" / "skills" / "graphify").mkdir(parents=True)
-    (h / ".claude" / "skills" / "graphify" / "SKILL.md").write_text("x",
+    (h / ".claude" / "skills" / "demo").mkdir(parents=True)
+    (h / ".claude" / "skills" / "demo" / "SKILL.md").write_text("x",
                                                                    encoding="utf-8")
     before = {
         "settings": (h / ".claude" / "settings.json").read_bytes(),
@@ -82,7 +82,7 @@ def test_byte_for_byte_roundtrip_on_seeded_home(seeded_home):
     assert not (h / ".claude-continuity" / "app").exists()
     # skills: the eight gone, foreign ones survive
     names = {p.name for p in (h / ".claude" / "skills").iterdir()}
-    assert names == {"graphify"}
+    assert names == {"demo"}
 
 
 def test_reinstall_then_uninstall_restores_settings_byte_for_byte(seeded_home):

@@ -458,7 +458,7 @@ def test_try_reuse_stalled_same_sid_optin_reannounces(cc_home, tmp_path,
 
 
 def test_try_claim_reuses_never_attached_successor(cc_home, tmp_path):
-    # BUG-10 (connector 258/259 live): the claimed session's own
+    # BUG-10 (workshop 258/259 live): the claimed session's own
     # never-attached BOOTSTRAPPING successor must be re-adopted at the SAME
     # index by the next claim - minting max+1 and leaving the orphan behind
     # violates the standing "no session index jumping" rule.
@@ -712,7 +712,7 @@ def test_pane_record_dead_false_on_probe_error():
 
 def test_try_claim_adopted_dead_successor_clears_off(cc_home, tmp_path,
                                                       monkeypatch):
-    # issue #99 (connector-280 live): the successor was off-marked by its
+    # issue #99 (workshop-280 live): the successor was off-marked by its
     # own SessionEnd(reason=resume) (regression 2026-09-27 047); adoption
     # makes it the live session again, so off must not survive or the pane
     # renders "◆ off" and runs unmonitored (hooks/rotator/watchdog gate).
@@ -759,7 +759,7 @@ def test_try_claim_reused_never_attached_successor_clears_off(cc_home,
     assert res is not None and res["new_nnn"] == 42
     assert state.load_state(key, 42)["off"] is False
 
-# --- issue #108: the ghost invariant (connector-296 live) -------------------
+# --- issue #108: the ghost invariant (workshop-296 live) -------------------
 
 
 def _metric_fresh(sid: str) -> None:
@@ -775,7 +775,7 @@ def _ghost_successor(key, *, talked: bool = False,
     """ACTIVE 042 with predecessor 001, born from an abandoned startup:
     its recorded pane stays in the live list (the claimant shares it), it
     never talked, and - unless asked otherwise - its sid never reported a
-    statusline metric. This is the live connector-296 shape."""
+    statusline metric. This is the live workshop-296 shape."""
     import datetime as _dt
     ghost = "spike-repo-042"
     state.create_session_state(key, ghost, 42, "sid-ghost",
@@ -831,7 +831,7 @@ def _ghosts(key):
 
 def test_try_claim_adopts_silent_ghost_whose_pane_is_live(cc_home, tmp_path,
                                                           monkeypatch):
-    # connector-296 replay: the abandoned-startup orphan shares its recorded
+    # workshop-296 replay: the abandoned-startup orphan shares its recorded
     # pane with the claimant, so the pane probe answers "alive" by
     # construction. It never talked and never reported a metric: it must be
     # reused at index 42, minting is forbidden.

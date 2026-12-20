@@ -109,7 +109,7 @@ def test_t2_flag_on_non_lane_dir_has_no_lane_side_effects(lane_env, cc_home,
     ev = cc_home / "logs" / "events.log"
     assert not ev.is_file() or "lane" not in ev.read_text(encoding="utf-8")
     # no data-root transcripts were produced for the non-lane dir
-    base = cc_home / "lanes" / "connector" / "alpha" / "transcripts"
+    base = cc_home / "lanes" / "workshop" / "alpha" / "transcripts"
     assert not any(base.iterdir()) if base.is_dir() else True
 
 
@@ -241,7 +241,7 @@ def test_t8_missing_project_is_denied(lane_env, capsys):
     out = hookutil.stdout_json(capsys)
     assert out["hookSpecificOutput"]["permissionDecision"] == "deny"
     reason = out["hookSpecificOutput"]["permissionDecisionReason"]
-    assert "connector-alpha" in reason and "missing" in reason
+    assert "workshop-alpha" in reason and "missing" in reason
     assert out["systemMessage"]  # visible (F5 visibility rule)
 
 
@@ -249,10 +249,10 @@ def test_t8_foreign_bucket_is_denied(lane_env, capsys):
     clone, meta = _registered_capsule(lane_env)
     assert hookutil.run_hook("PreToolUse", hookutil.payload(
         "PreToolUse", clone, tool_name=SEARCH,
-        tool_input={"project": "connector"})) == 0
+        tool_input={"project": "workshop"})) == 0
     out = hookutil.stdout_json(capsys)
     assert out["hookSpecificOutput"]["permissionDecision"] == "deny"
-    assert "connector-alpha" in out["hookSpecificOutput"]["permissionDecisionReason"]
+    assert "workshop-alpha" in out["hookSpecificOutput"]["permissionDecisionReason"]
 
 
 def test_t8_paramless_workflow_is_denied(lane_env, capsys):
@@ -267,7 +267,7 @@ def test_t8_own_bucket_passes(lane_env, capsys):
     clone, meta = _registered_capsule(lane_env)
     assert hookutil.run_hook("PreToolUse", hookutil.payload(
         "PreToolUse", clone, tool_name=SEARCH,
-        tool_input={"project": "connector-alpha"})) == 0
+        tool_input={"project": "workshop-alpha"})) == 0
     assert hookutil.stdout_json(capsys) is None  # silent allow, gate continues
 
 
@@ -297,17 +297,17 @@ def test_t8_non_search_tools_untouched(lane_env, capsys):
 
 
 def test_lane_bucket_prefers_clone_dir_name():
-    assert lane.lane_bucket({"clone_path": "/x/cc-lanes/connector/connector-a",
-                             "repo": "connector", "slug": "a"}) == "connector-a"
-    assert lane.lane_bucket({"repo": "connector", "slug": "a"}) == "connector-a"
+    assert lane.lane_bucket({"clone_path": "/x/cc-lanes/workshop/workshop-a",
+                             "repo": "workshop", "slug": "a"}) == "workshop-a"
+    assert lane.lane_bucket({"repo": "workshop", "slug": "a"}) == "workshop-a"
     assert lane.lane_bucket({}) is None
 
 
 def test_lane_pre_tool_guard_rejects_wrong_types():
-    meta = {"clone_path": "/x/connector-a"}
+    meta = {"clone_path": "/x/workshop-a"}
     out = lane.lane_pre_tool_guard(meta, SEARCH, {"project": 7})
     assert out["hookSpecificOutput"]["permissionDecision"] == "deny"
-    out = lane.lane_pre_tool_guard(meta, SEARCH, {"project": ["connector-a"]})
+    out = lane.lane_pre_tool_guard(meta, SEARCH, {"project": ["workshop-a"]})
     assert out["hookSpecificOutput"]["permissionDecision"] == "deny"
 
 

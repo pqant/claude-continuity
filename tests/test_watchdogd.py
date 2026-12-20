@@ -374,7 +374,7 @@ def test_session_ended_on_disk_chain_tail(cc_home):
 
 
 def test_tick_skips_record_whose_chain_ends_session_end(cc_home, monkeypatch):
-    # the 2026-10-01 connector cohort: state ACTIVE/off=False, dead tmux,
+    # the 2026-10-01 workshop cohort: state ACTIVE/off=False, dead tmux,
     # ledger chain ends session_end → NOT monitored: no session entry, no
     # unresolvable event, no nudge
     pushes = _capture_pushes(monkeypatch)
@@ -1144,7 +1144,7 @@ def test_tick_frozen_eleven_records_same_pane_escalates_once(cc_home,
                                                               monkeypatch):
     # Phase 22-D: the 2-record dedup variant at the LIVE scale — the
     # real 2026-09-29 incident left 11 stale records (rotated-out
-    # connector sessions) that all resolve to the SAME pane. The
+    # workshop sessions) that all resolve to the SAME pane. The
     # per-PANE announce (ctx.froze) must collapse them to ONE
     # freeze_detected, and the tick-local escalated set must collapse
     # the escalation to ONE nudge / ONE frozen_nudge push / ONE gen
@@ -1899,7 +1899,7 @@ def test_read_transcript_entries_session_id_reads_own_file(cc_home,
 
 def test_read_transcript_entries_session_id_missing_falls_back_newest(
         cc_home, monkeypatch, tmp_path):
-    # Phase 21.3 (2026-10-01 connector-066 bug): the recorded session_id is
+    # Phase 21.3 (2026-10-01 workshop-066 bug): the recorded session_id is
     # STALE (its <sid>.jsonl does not exist) because CC took a new session id
     # on a --resume/rotation without cc-continuity updating state.json. The
     # process's REAL transcript is the dir's newest file -> fall back to it
@@ -2159,7 +2159,7 @@ def test_check_exit_hangs_each_project_killed_ps_once(cc_home, monkeypatch):
 
 # --- cp-069: the marker must be this process's own /exit -------------------------
 #
-# The 2026-09-30 incident: every FRESH connector claude was killed ~5 s
+# The 2026-09-30 incident: every FRESH workshop claude was killed ~5 s
 # after launch because read_transcript_entries picked the dir's newest
 # transcript — a 2-day-old file whose tail is an OLD /exit marker. The
 # guard: a marker older than the process START is not this process's /exit.
@@ -2265,7 +2265,7 @@ def test_check_exit_hangs_other_sessions_marker_not_killed(cc_home,
 
 
 def test_check_exit_hangs_stale_sid_falls_back_kills(cc_home, monkeypatch):
-    # Phase 21.3 (the 2026-10-01 connector-066 bug): the record's
+    # Phase 21.3 (the 2026-10-01 workshop-066 bug): the record's
     # session_id is STALE (no own <sid>.jsonl), but the process's REAL
     # transcript — the dir's newest file — holds a fresh /exit marker and
     # the process is alive past the grace. The killer falls back to the
@@ -2436,7 +2436,7 @@ def test_check_zombie_sessions_live_record_points_to_s_no_kill(cc_home,
 
 def test_check_zombie_sessions_stale_live_fallback_no_shield(cc_home,
                                                              monkeypatch):
-    # 2026-10-01 connector-3fe6 regression: a LIVE record whose OWN
+    # 2026-10-01 workshop-3fe6 regression: a LIVE record whose OWN
     # tmux_session is dead (absent from list_sessions) but which
     # resolve_pane would prefix-fall-back to the orphaned zombie session
     # must NOT shield it. Only a live record's DIRECT tmux_session
@@ -2776,7 +2776,7 @@ def test_tick_context400_turn_dead_preempts_nudge(cc_home, tmp_path,
 
 def test_tick_context400_checkpoint_verified_triggers_recovery(
         cc_home, tmp_path, monkeypatch):
-    # BUG-6 (cp-263 live, connector-258): a rotation-stalled
+    # BUG-6 (cp-263 live, workshop-258): a rotation-stalled
     # CHECKPOINT_VERIFIED record is SKIPped by classify() (row 7 knows
     # only ACTIVE/WARNED) and the tick loop dispatched _try_recover_400
     # only on ALIVE/TURN_DEAD/STALLED/FROZEN - the verified checkpoint
@@ -2830,7 +2830,7 @@ def test_tick_context400_skip_other_state_no_dispatch(cc_home, tmp_path,
 
 def test_try_recover_400_accepts_verified_checkpoint(cc_home, tmp_path,
                                                      monkeypatch):
-    # BUG-3 live case (connector-258): a re-attached pane sits
+    # BUG-3 live case (workshop-258): a re-attached pane sits
     # CHECKPOINT_VERIFIED with a fresh prompt + 400 tail; the gate must
     # hand it to recover_400 (the fresh-prompt check lives inside it).
     io = FakeIO(sessions=["cc-proj-a-0a9b"])
@@ -2880,7 +2880,7 @@ def test_try_recover_400_skip_does_not_arm_rec400(cc_home, tmp_path,
 
 def test_try_recover_400_accepts_hard_limit_brick(cc_home, tmp_path,
                                                   monkeypatch):
-    # issue #100 (connector-280 live): the hard-limit gate parked the
+    # issue #100 (workshop-280 live): the hard-limit gate parked the
     # session in HANDOFF_REQUESTED, the model wrote the draft, the turn
     # 400'd and Stop never fired - the ONLY exit is recover_400, whose
     # documented route starts from HANDOFF_REQUESTED. The tick gate must
@@ -2900,7 +2900,7 @@ def test_try_recover_400_accepts_hard_limit_brick(cc_home, tmp_path,
 
 def test_tick_context400_handoff_requested_triggers_recovery(
         cc_home, tmp_path, monkeypatch):
-    # issue #100 (connector-280 live, third gate): classify() SKIPs
+    # issue #100 (workshop-280 live, third gate): classify() SKIPs
     # everything outside ACTIVE/WARNED, so the hard-limit brick
     # (gate entry + draft written + turn 400'd, no Stop hook) never
     # reached _try_recover_400 even after its gate admitted the state -

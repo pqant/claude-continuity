@@ -156,7 +156,7 @@ def test_noise_text_record_keeps_base64_image():
 
 
 def test_skill_paste_path_sibling_folds_into_live_chip():
-    # The real shape from connector session 229: base64+noise record, then
+    # The real shape from workshop session 229: base64+noise record, then
     # a path-only sibling whose image-cache file is long gone. The sibling
     # must fold into the live chip (issue #59) instead of standing as a
     # dead note chip next to a missing gallery.
@@ -353,7 +353,7 @@ def test_empty_image_record_folds_into_preceding_gallery(tmp_path):
 
 
 def test_recoverable_sibling_of_same_paste_folds(tmp_path):
-    # Issue #72: the sibling is CC's echo of the SAME paste - connector-255
+    # Issue #72: the sibling is CC's echo of the SAME paste - workshop-255
     # proved both records carry the identical timestamp string. While the
     # image cache is still on disk the sibling embeds the same images and
     # every thumbnail rendered twice in a second User block; the echo must
@@ -397,7 +397,7 @@ def test_same_timestamp_different_count_keeps_its_own_chip(tmp_path):
 
 
 def test_mixed_text_base64_record_folds_sibling_echo(tmp_path):
-    # connector-255 reproduction: text + 3 base64 images, then the isMeta
+    # workshop-255 reproduction: text + 3 base64 images, then the isMeta
     # sibling (identical timestamp) repeating the same three images as
     # [Image: source:] lines while the cache exists. One User block,
     # original gallery intact, no duplicate thumbnails.

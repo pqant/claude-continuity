@@ -520,7 +520,7 @@ def test_cli_off_on_toggle(cc_home, tmp_path):
 
 
 def _repair_fixture(tmp_path):
-    """Connector-style junk ledger: 151 BOOTSTRAPPING (dead sid), 152/153
+    """Workshop-style junk ledger: 151 BOOTSTRAPPING (dead sid), 152/153
     ACTIVE ghosts (registered but never a conversation), 154 ACTIVE live
     (fresh metric). Returns (repo, key)."""
     repo = make_repo(tmp_path)

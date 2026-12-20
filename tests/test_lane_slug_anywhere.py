@@ -28,9 +28,9 @@ def _elsewhere(tmp_path, monkeypatch, name="elsewhere"):
     return d
 
 
-def _blog_repo(tmp_path):
+def _atelier_repo(tmp_path):
     """A SECOND source repo so the same slug can exist twice (C-ambiguity)."""
-    root = tmp_path / "blog"
+    root = tmp_path / "atelier"
     root.mkdir()
     (root / "post.md").write_text("draft\n", encoding="utf-8")
     _git(root, "init", "-q", "-b", "main")
@@ -90,7 +90,7 @@ def test_push_unique_slug_from_foreign_dir(lane_env, tmp_path, monkeypatch,
     (cl / "new_code.py").write_text("z\n", encoding="utf-8")
     _git(cl, "add", "-A")
     _git(cl, "-c", "user.name=probe", "-c", "user.email=probe@local",
-         "commit", "-q", "-m", "article work")
+         "commit", "-q", "-m", "task work")
     _elsewhere(tmp_path, monkeypatch)
     r = lane.lane_push(Path.cwd(), "alpha", confirm=lambda q: True)
     assert r["action"] == "merged"
@@ -121,23 +121,23 @@ def test_capsule_cwd_is_the_internal_cd_target(lane_env, monkeypatch):
 def test_same_slug_two_repos_refuses_and_lists_both(lane_env, tmp_path,
                                                     monkeypatch):
     m1 = lane.lane_add(Path.cwd(), "alpha")
-    blog = _blog_repo(tmp_path)
-    m2 = lane.lane_add(blog, "alpha")
+    atelier = _atelier_repo(tmp_path)
+    m2 = lane.lane_add(atelier, "alpha")
     _elsewhere(tmp_path, monkeypatch)
     with pytest.raises(lane.LaneError) as ei:
         lane.lane_suspend(Path.cwd(), "alpha")
     msg = str(ei.value)
-    assert "connector" in msg and "blog" in msg
+    assert "workshop" in msg and "atelier" in msg
     # nothing ran: both capsules intact
     assert Path(m1["clone_path"]).is_dir() and Path(m2["clone_path"]).is_dir()
 
 
 def test_repo_flag_disambiguates(lane_env, tmp_path, monkeypatch):
     m1 = lane.lane_add(Path.cwd(), "alpha")
-    blog = _blog_repo(tmp_path)
-    m2 = lane.lane_add(blog, "alpha")
+    atelier = _atelier_repo(tmp_path)
+    m2 = lane.lane_add(atelier, "alpha")
     _elsewhere(tmp_path, monkeypatch)
-    r = lane.lane_delete(Path.cwd(), "alpha", repo="blog")
+    r = lane.lane_delete(Path.cwd(), "alpha", repo="atelier")
     assert r["slug"] == "alpha"
     assert not Path(m2["clone_path"]).exists()
     assert Path(m1["clone_path"]).is_dir()  # the other repo's lane survives
@@ -168,7 +168,7 @@ def test_cli_from_foreign_dir_resolves_and_prints_where_line(
     capsys.readouterr()
     assert cli.main(["lane", "sync", "alpha"]) == 0
     out = capsys.readouterr().out
-    assert "repo 'connector'" in out and "capsule" in out
+    assert "repo 'workshop'" in out and "capsule" in out
 
 
 def test_cli_unknown_slug_from_foreign_dir_still_disabled(
@@ -185,5 +185,5 @@ def test_cli_list_repo_flag_from_foreign_dir(lane_env, tmp_path, monkeypatch,
     lane.lane_add(Path.cwd(), "alpha")
     _elsewhere(tmp_path, monkeypatch)
     capsys.readouterr()
-    assert cli.main(["lane", "list", "--repo", "connector"]) == 0
+    assert cli.main(["lane", "list", "--repo", "workshop"]) == 0
     assert "alpha" in capsys.readouterr().out

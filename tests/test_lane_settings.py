@@ -47,7 +47,7 @@ def test_settings_matches_pilot_template(lane_env, src):  # noqa: F811
     assert obj["permissions"]["additionalDirectories"] == [
         str(dr / d) for d in ("artifacts", "automem", "notes", "local_mem",
                               "work")]
-    assert obj["skillOverrides"] == {"graphify": "off"}   # G1/C72
+    assert obj["skillOverrides"] == {}   # no toolchain baked in (0.3.96)
     assert obj["autoMemoryDirectory"] == str(dr / "automem")  # explicit
     # pilot key order
     assert list(obj) == ["permissions", "skillOverrides", "autoMemoryDirectory"]
@@ -104,40 +104,40 @@ def test_two_way_sibling_denies(lane_env):
     a, b = Path(ma["clone_path"]), Path(mb["clone_path"])
     da = _settings(a)["permissions"]["deny"]
     db = _settings(b)["permissions"]["deny"]
-    for deny in lane._lane_read_denies("connector", "beta"):
+    for deny in lane._lane_read_denies("workshop", "beta"):
         assert deny in da
-    for deny in lane._lane_read_denies("connector", "alpha"):
+    for deny in lane._lane_read_denies("workshop", "alpha"):
         assert deny in db
     # own capsule is denied for EDIT only, never for own-dir READ
     assert f"Edit(//{a}/**)" in da
     assert f"Read(//{a}/**)" not in da
     # deterministic position: the sibling quartet (clone, data root,
     # cc-continuity bucket, CC transcripts dir) sits after the base five
-    assert da.index(f"Read(//{lane.clone_dir('connector', 'beta')}/**)") == 5
-    assert da[6] == f"Read(//{lane.lane_data_root('connector', 'beta')}/**)"
-    beta_cc = (str(lane.clone_dir("connector", "beta"))
+    assert da.index(f"Read(//{lane.clone_dir('workshop', 'beta')}/**)") == 5
+    assert da[6] == f"Read(//{lane.lane_data_root('workshop', 'beta')}/**)"
+    beta_cc = (str(lane.clone_dir("workshop", "beta"))
                .replace("/", "-").replace(".", "-"))
     beta_cc_dir = Path.home() / ".claude" / "projects" / beta_cc
     assert da[8] == f"Read(//{beta_cc_dir}/**)"
     # a third lane rebuilds both files WITHOUT duplicate entries
     lane.lane_add(Path.cwd(), "gamma")
     da2 = _settings(a)["permissions"]["deny"]
-    assert da2.count(f"Read(//{lane.lane_data_root('connector', 'beta')}/**)") == 1
-    assert any("connector-gamma" in d for d in da2)
+    assert da2.count(f"Read(//{lane.lane_data_root('workshop', 'beta')}/**)") == 1
+    assert any("workshop-gamma" in d for d in da2)
     db2 = _settings(b)["permissions"]["deny"]
-    assert any("connector-alpha" in d for d in db2)
-    assert any("connector-gamma" in d for d in db2)
+    assert any("workshop-alpha" in d for d in db2)
+    assert any("workshop-gamma" in d for d in db2)
     assert f"Edit(//{b}/**)" in db2
 
 
 def test_handmade_capsule_never_rewritten(lane_env):
     """The pilot A/B capsules have no source_repo in meta: the two-way pass
     must leave their settings untouched (no guessing)."""
-    legacy_dr = lane.lane_data_root("connector", "legacy")
-    legacy_cl = lane.clone_dir("connector", "legacy")
+    legacy_dr = lane.lane_data_root("workshop", "legacy")
+    legacy_cl = lane.clone_dir("workshop", "legacy")
     (legacy_dr).mkdir(parents=True)
     (legacy_dr / "meta.json").write_text(json.dumps({
-        "slug": "legacy", "repo": "connector",
+        "slug": "legacy", "repo": "workshop",
         "clone_path": str(legacy_cl), "data_root": str(legacy_dr)}),
         encoding="utf-8")
     (legacy_cl / ".claude").mkdir(parents=True)
@@ -147,5 +147,5 @@ def test_handmade_capsule_never_rewritten(lane_env):
     assert marker.read_text(encoding="utf-8") == "HAND"
     # the new lane still carries the hand-made lane's deny quartet
     da = _settings(Path(meta["clone_path"]))["permissions"]["deny"]
-    for deny in lane._lane_read_denies("connector", "legacy"):
+    for deny in lane._lane_read_denies("workshop", "legacy"):
         assert deny in da

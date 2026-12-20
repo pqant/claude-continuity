@@ -1,6 +1,6 @@
 """overflow.py: context-400 brick scan, METRIC_FLOOR estimate, recovery.
 
-Fixtures write transcript JSONL inline (the connector-258 tail shape);
+Fixtures write transcript JSONL inline (the workshop-258 tail shape);
 windows are taken from config.DEFAULTS, never hardcoded (cp-244 test
 plan)."""
 
@@ -43,7 +43,7 @@ def _write_jsonl(tmp_path, records):
 # ---------------------------------------------------------------- scan
 
 def test_scan_detects_trailing_400_with_system_tail(cc_home, tmp_path):
-    # connector-258 tail shape: trailing system/last-prompt/
+    # workshop-258 tail shape: trailing system/last-prompt/
     # file-history-snapshot records are NOT assistant records - the
     # newest ASSISTANT record still counts.
     p = _write_jsonl(tmp_path, [
@@ -284,7 +284,7 @@ def test_recover_400_verified_checkpoint_without_fresh_prompt(
 
 def test_recover_400_clears_turn_active_like_stop(
         cc_home, tmp_path, monkeypatch):
-    # BUG-7 (connector-258 live): the 400 killed the turn without a Stop
+    # BUG-7 (workshop-258 live): the 400 killed the turn without a Stop
     # hook, so hooks/stop.py never cleared turn_active/last_stop_ts and
     # the spawned rotator deferred forever ("activity after Stop"). The
     # recovery must mirror the Stop hook's field write; AFTER the
@@ -324,7 +324,7 @@ def test_recover_400_unlocks_rotator_idle_gate(
 
 def test_recover_400_verified_checkpoint_survives_deferred_restamp(
         cc_home, tmp_path, monkeypatch):
-    # BUG-8 (connector-258 live): a deferred rotation appended an
+    # BUG-8 (workshop-258 live): a deferred rotation appended an
     # out-of-band ROTATING -> CHECKPOINT_VERIFIED revert to the ledger
     # AFTER the user re-attached and typed. The fresh prompt is the real
     # recovery evidence; the rollback is not a new verification. The
@@ -366,7 +366,7 @@ def test_recover_400_verified_checkpoint_survives_deferred_restamp(
 
 
 def test_recover_400_from_handoff_requested(cc_home, tmp_path, monkeypatch):
-    # issue #100 (connector-280 live): the hard-limit gate parked the
+    # issue #100 (workshop-280 live): the hard-limit gate parked the
     # session in HANDOFF_REQUESTED, the model wrote the draft, then the
     # turn died on a 400 (input+32000 > window) and the Stop hook never
     # fired. recover_400's own route starts from HANDOFF_REQUESTED

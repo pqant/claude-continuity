@@ -512,7 +512,7 @@ def test_animator_stalls_end_the_loop(cc_home):
 def test_animator_injects_reply_flag_marker(cc_home, monkeypatch):
     # Idle status-line gap (measured live 2026-11-08): while CC waits for
     # the user it never re-renders the status line, so the settle marker
-    # can never reach the progress-data file (the connector sat 13 min
+    # can never reach the progress-data file (the workshop sat 13 min
     # with a frozen @7 data file and a dark tab). The Stop hook arms a
     # per-window reply flag; the animator's ~1 s blink poll consults the
     # ledger through it (ledger stays the single truth) and injects
@@ -610,7 +610,7 @@ def test_animator_reply_gate_key_carries_reply_ts(cc_home, monkeypatch):
     # restarts and separate replies. With a gate-tuple-only key, a second
     # reply that paints the SAME markers matched the first reply's stored
     # read and stayed dark forever (live 2026-11-08: blink-@7-read preset
-    # '(False, False, True)|True' would have swallowed the 11:37 connector
+    # '(False, False, True)|True' would have swallowed the 11:37 workshop
     # answer). The watcher key must carry the unconsumed reply's ts so
     # every fresh reply is genuinely unread.
     monkeypatch.delenv("TMUX_PANE", raising=False)

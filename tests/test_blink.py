@@ -508,7 +508,7 @@ def test_app_bounce_probe_none_never_fires():
 
 # ------------------------- AskUserQuestion / selection prompt (issue #11 follow-up)
 #
-# Live bug 2026-11-07 (connector-177): the AskUserQuestion dialog sat open
+# Live bug 2026-11-07 (workshop-177): the AskUserQuestion dialog sat open
 # for 46 minutes and the tab never blinked. Two independent gaps: the ASK
 # regex matched ONLY the permission wording "Do you want to allow", and the
 # status line (the sole marker writer) is never invoked while CC waits on a
@@ -590,7 +590,7 @@ def test_input_box_region_none_without_prompt_marker():
     assert blink.input_box_region_from_lines(["plain text", _BORDER]) is None
 
 
-# issue #62 live repro (2026-11-12, connector pane): a selection prompt is
+# issue #62 live repro (2026-11-12, workshop pane): a selection prompt is
 # on screen while the input box holds a draft. CC closes the option box
 # with a border line BEFORE the footer, and the draft line (an indented
 # option cursor) sits below the footer, so the old last-❯ anchor lands on

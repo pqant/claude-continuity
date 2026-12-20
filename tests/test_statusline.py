@@ -1623,7 +1623,7 @@ def test_run_binding_from_previous_session_does_not_redirect(cc_home,
 #
 # Pane ids are renumbered when the tmux server restarts, so a reused pane
 # can carry a fresh-looking binding stamped by ANOTHER project's hooks
-# (connector-258 live case: pane %3 rendered a session from a foreign
+# (workshop-258 live case: pane %3 rendered a session from a foreign
 # project). The bound record's project must match the payload's project.
 
 

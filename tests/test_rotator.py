@@ -879,7 +879,7 @@ def test_run_final_failure_pushes_row8_once(fake_tmux, cc_home, tmp_path,
 
 # --- rotation resume guarantee (spec 2026-11-03) -------------------------------
 #
-# Live bug (connector-149, 2026-11-03): CC mid-command/hook-pending still
+# Live bug (workshop-149, 2026-11-03): CC mid-command/hook-pending still
 # ACCUMULATES printable keystrokes but SILENTLY SWALLOWS Enter — the rotator's
 # blind-fire sequence corrupted: the attempt-2 blind re-typed /rename + the
 # swallowed Enter pasted the RESUME prompt onto the rename command and CC
@@ -1102,7 +1102,7 @@ def joined_clears(log):
 def test_run_escalation_never_renames_when_title_present(
         fake_tmux, cc_home, tmp_path, monkeypatch):
     # capture-pane shows the successor name already in the status line: the
-    # title guard must NOT re-send /rename (the connector-149 garbage-name
+    # title guard must NOT re-send /rename (the workshop-149 garbage-name
     # incident guard). Re-pastes happen; deadline still fails loudly.
     d = _rotating(cc_home, tmp_path)
     key, nnn = d["key"], d["nnn"]
@@ -1147,7 +1147,7 @@ def test_run_escalation_skips_ticks_while_user_typing(
 
 def test_run_escalation_late_resume_completes_without_touching_pane(
         fake_tmux, cc_home, tmp_path, monkeypatch):
-    # The user manually submits the RESUME prompt (the connector-149 manual
+    # The user manually submits the RESUME prompt (the workshop-149 manual
     # rescue): a late ledger hit must complete the rotation passively — no
     # extra keystrokes at all. The ledger flip is driven from attempt 1's
     # verify (synchronous, right at the escalation boundary) instead of a
@@ -1334,7 +1334,7 @@ def test_paneless_spawn_strips_parent_session_env(fake_tmux, cc_home,
 
 
 def test_complete_uses_claimed_successor_name(cc_home, tmp_path, monkeypatch):
-    # BUG-10 (connector-258 live): rotation_completed was written with the
+    # BUG-10 (workshop-258 live): rotation_completed was written with the
     # rotator's PREDICTED name even though the real claimed record had
     # already been fetched in the same function - the old ledger then
     # contradicted state.successor forever (ledger 259 vs state 267).
@@ -1357,7 +1357,7 @@ def test_successor_name_fallback_follows_project_counter(cc_home, tmp_path):
     # BUG-10: the prediction must equal the CLAIM allocator
     # (max(counter, old_nnn) + 1), not strict nnn+1 - when stale records
     # advanced the counter the pane title and ledger froze the stale
-    # prediction (live: pane said connector-259, real session was 267).
+    # prediction (live: pane said workshop-259, real session was 267).
     repo = make_repo(tmp_path)
     key, nnn = register_session(repo)
     pfile = paths.project_dir(key) / "project.json"

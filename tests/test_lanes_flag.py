@@ -128,7 +128,7 @@ def test_t7_doctor_warns_on_invalid_type(cc_home, proj, monkeypatch):
 # --- B6: doctor lane health (Design 4.1 + 4.5, read-only) --------------------
 
 def _mk_lane_meta(h):
-    d = h / ".claude-continuity" / "lanes" / "connector" / "alpha"
+    d = h / ".claude-continuity" / "lanes" / "workshop" / "alpha"
     d.mkdir(parents=True)
     (d / "meta.json").write_text(json.dumps({"slug": "alpha"}),
                                  encoding="utf-8")

@@ -914,7 +914,7 @@ def test_finalize_silent_when_notify_disabled(cc_home, tmp_path, monkeypatch):
     assert sent == []
 
 
-# --- issue #101: dash tolerance for template headings (connector-280 live) --
+# --- issue #101: dash tolerance for template headings (workshop-280 live) --
 
 
 def _hyphen_draft(**overrides):
@@ -928,7 +928,7 @@ def _hyphen_draft(**overrides):
 
 
 def test_draft_hyphen_dash_heading_variant_ok():
-    # connector-280 live case: the draft was complete (9 sections) but the
+    # workshop-280 live case: the draft was complete (9 sections) but the
     # heading carried a hyphen, so validate_draft called it missing AND
     # unexpected, and finalize degraded the whole checkpoint to
     # deterministic state. The dash is typography; matching must fold it.

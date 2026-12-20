@@ -189,10 +189,10 @@ def test_claude_md_block_verbatim_and_existing_content_kept(fake_home):
     h = fake_home
     (h / ".claude").mkdir()
     (h / ".claude" / "CLAUDE.md").write_text(
-        "# graphify\n- my skill line\n", encoding="utf-8")
+        "# demo\n- my skill line\n", encoding="utf-8")
     install.install(h, window=262144, runner=FakeRun())
     text = (h / ".claude" / "CLAUDE.md").read_text(encoding="utf-8")
-    assert text.startswith("# graphify\n- my skill line\n\n")
+    assert text.startswith("# demo\n- my skill line\n\n")
     assert install.CLAUDE_MD_CONTENT in text
     assert text.count(install.CLAUDE_MD_BEGIN) == 1
 

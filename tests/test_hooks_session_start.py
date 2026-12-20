@@ -663,7 +663,7 @@ def test_startup_does_not_claim_amcl_session(cc_home, capsys, tmp_path):
 
 # --- step logging (spec 2026-11-03-rotation-resume-guarantee §3) -------------
 # grep-friendly timed step lines in events.log so the next hook hang names
-# its own step (the 2026-11-03 connector-149 hang left no breadcrumb).
+# its own step (the 2026-11-03 workshop-149 hang left no breadcrumb).
 
 
 def _step_lines(cc_home, source):
@@ -708,7 +708,7 @@ def test_startup_plain_logs_steps(cc_home, capsys, tmp_path):
 
 # --- index stability: stalled successor reused, never index-bumped -----------
 # user directive 2026-11-03: a pane restart after a swallowed RESUME must
-# not mint new indexes (connector-151/152/153/154 incident: 151 stuck at
+# not mint new indexes (workshop-151/152/153/154 incident: 151 stuck at
 # BOOTSTRAPPING, restarts wrote 152/153/154 as empty ghosts).
 
 

@@ -105,7 +105,7 @@ def test_launch_seal_flag_off_untouched(lane_env, tmp_path, monkeypatch):
 def test_launch_seal_main_checkout_flag_on_purges(lane_env, src, tmp_path,
                                                   monkeypatch):
     # Reviewer rule (cp-312 fix 1): the lane session EXIT writes the poison
-    # entry; the return to article 1 launches on the MAIN checkout - the
+    # entry; the return to the main session launches on the MAIN checkout -
     # targeted purge must fire there too (flag-ON project, dir-is-lane false).
     path = _cache(tmp_path, monkeypatch, {
         CM_KEY: {"timestamp": 1, "id": "x"}, OTHER_KEY: {"timestamp": 2,

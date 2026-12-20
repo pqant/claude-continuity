@@ -43,12 +43,12 @@ def _dirty(src):
 def test_push_yes_merges_and_keeps_lane_branch(lane_env, src):
     meta = lane.lane_add(Path.cwd(), "alpha")
     cl = Path(meta["clone_path"])
-    _lane_commit(cl, "new_code.py", "z\n", "article work")
+    _lane_commit(cl, "new_code.py", "z\n", "task work")
     r = lane.lane_push(Path.cwd(), "alpha", confirm=_confirm(True))
     assert r["action"] == "merged" and r["commits"] == 1
     # the work landed in the main checkout
     assert (src / "new_code.py").read_text(encoding="utf-8") == "z\n"
-    assert _git(src, "log", "--oneline").count("article work") == 1
+    assert _git(src, "log", "--oneline").count("task work") == 1
     # the lane branch is PRESERVED inside the clone (push never consumes it)
     assert _git(cl, "rev-parse", "--abbrev-ref", "HEAD") == "lane/alpha"
     # the source tree is clean again after the merge (flag file aside)
@@ -67,14 +67,14 @@ def test_push_no_new_commits_asks_nothing(lane_env, src):
 def test_push_declined_leaves_main_untouched(lane_env, src):
     meta = lane.lane_add(Path.cwd(), "alpha")
     cl = Path(meta["clone_path"])
-    _lane_commit(cl, "new_code.py", "z\n", "article work")
+    _lane_commit(cl, "new_code.py", "z\n", "task work")
     before = _git(src, "rev-parse", "HEAD")
     r = lane.lane_push(Path.cwd(), "alpha", confirm=_confirm(False))
     assert r["action"] == "declined"
     assert _git(src, "rev-parse", "HEAD") == before
     assert not (src / "new_code.py").exists()
     # the lane commits stay put for a later push
-    assert _git(cl, "log", "--oneline").count("article work") == 1
+    assert _git(cl, "log", "--oneline").count("task work") == 1
 
 
 def test_push_conflict_refuses_and_restores_main(lane_env, src):
@@ -98,7 +98,7 @@ def test_push_conflict_refuses_and_restores_main(lane_env, src):
 def test_push_refuses_dirty_main_before_asking(lane_env, src):
     meta = lane.lane_add(Path.cwd(), "alpha")
     cl = Path(meta["clone_path"])
-    _lane_commit(cl, "new_code.py", "z\n", "article work")
+    _lane_commit(cl, "new_code.py", "z\n", "task work")
     (src / "oops.py").write_text("uncommitted\n", encoding="utf-8")
     calls = []
     with pytest.raises(lane.LaneError) as ei:
@@ -112,7 +112,7 @@ def test_push_refuses_dirty_main_before_asking(lane_env, src):
 def test_cli_push_declined_uses_stdin(lane_env, src, monkeypatch, capsys):
     meta = lane.lane_add(Path.cwd(), "alpha")
     cl = Path(meta["clone_path"])
-    _lane_commit(cl, "new_code.py", "z\n", "article work")
+    _lane_commit(cl, "new_code.py", "z\n", "task work")
     monkeypatch.setattr("builtins.input", lambda *_: "no")
     capsys.readouterr()
     assert cli.main(["lane", "push", "alpha"]) == 0

@@ -78,11 +78,11 @@ def test_install_idempotent(tmp_path):
 def test_uninstall_removes_exactly_eight(tmp_path):
     d = tmp_path / "skills"
     skills.install_skills(d)
-    (d / "graphify").mkdir()                      # foreign skill must survive
-    (d / "graphify" / "SKILL.md").write_text("x")
+    (d / "demo").mkdir()                      # foreign skill must survive
+    (d / "demo" / "SKILL.md").write_text("x")
     removed = skills.uninstall_skills(d)
     assert len(removed) == 8
-    assert (d / "graphify" / "SKILL.md").is_file()
+    assert (d / "demo" / "SKILL.md").is_file()
     assert not (d / "continuity-status").exists()
 
 

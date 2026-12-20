@@ -1,12 +1,12 @@
 """`lane add` core + `lane list` (lane-isolation spec Design 1/2/5.1/8.2/
 8.5/10).
 
-Real-git fixture on the test_gitsnap pattern: a small "connector" source
-repo carrying BOTH the 4 ARAC BILGISI memory files (stay checked out) and
-every MAKALE DURUMU path the C87 whole-set must hide. The clone root is
-redirected via CC_CONTINUITY_LANES_ROOT (scrubbed in conftest) and the data
-root via the cc_home fixture, so no test ever touches ~/.cc-lanes or
-~/.claude-continuity.
+Real-git fixture on the test_gitsnap pattern: a small "workshop" source
+repo carrying BOTH the tool code (stays checked out) and one file per
+dimension of the generic default seal (C87 whole-set) that must be hidden.
+The clone root is redirected via CC_CONTINUITY_LANES_ROOT (scrubbed in
+conftest) and the data root via the cc_home fixture, so no test ever
+touches ~/.cc-lanes or ~/.claude-continuity.
 """
 
 import json
@@ -19,32 +19,26 @@ from cc_continuity import cli, lane, project
 
 _SRC_FILES = {
     "hello.py": "print('tool code')\n",
-    "docs/specs/00.md": "pipeline spec (ARAC/KOD stays)\n",
-    "memory/llm-test-mandatory.md": "tool knowledge\n",
-    "memory/paperforge-pipeline-runger.md": "tool knowledge\n",
-    "memory/paperforge-red-blocks-mandatory.md": "tool knowledge\n",
-    "memory/user-info.md": "tool knowledge\n",
-    "memory/MEMORY.md": "article 1 outline leak\n",
-    "memory/paperforge-state-current.md": "article 1 state\n",
-    "docs/local_mem/dump-1.md": "article 1 session dump\n",
-    "experiments/plp/fullcampaign/paper_machines/paper.tex": "article source\n",
+    "docs/specs/00.md": "pipeline spec (tool code stays)\n",
+    "scripts/run_task.sh": "#!/bin/sh\necho task\n",
+    "memory/MEMORY.md": "private session notes\n",
+    "memory/state-current.md": "private task state\n",
+    "docs/local_mem/dump-1.md": "private session dump\n",
+    "notes/memo.md": "private memo\n",
+    "drafts/outline.md": "private draft\n",
+    "data/dataset.json": "{}\n",
     "output/run/report.md": "report\n",
-    "graphify-out/graph.json": "{}\n",
-    "paper.tex": "root article tex\n",
-    "docs/asama3-audit.md": "article eval\n",
-    "docs/weekly-reports/2026-10-04.md": "advisor report\n",
+    "results/result.txt": "result\n",
+    "reports/status.md": "status\n",
 }
 
-#: must stay checked out: code + ARAC BILGISI (K1/K5 table)
-_PRESENT = ("hello.py", "docs/specs/00.md", "memory/llm-test-mandatory.md",
-            "memory/paperforge-pipeline-runger.md",
-            "memory/paperforge-red-blocks-mandatory.md", "memory/user-info.md")
-#: must be ABSENT: MAKALE DURUMU (C87 whole-set; weekly-reports per C93)
-_ABSENT = ("memory/MEMORY.md", "memory/paperforge-state-current.md",
-           "docs/local_mem/dump-1.md",
-           "experiments/plp/fullcampaign/paper_machines/paper.tex",
-           "output/run/report.md", "graphify-out/graph.json", "paper.tex",
-           "docs/asama3-audit.md", "docs/weekly-reports/2026-10-04.md")
+#: must stay checked out: tool code and checked-in docs
+_PRESENT = ("hello.py", "docs/specs/00.md", "scripts/run_task.sh")
+#: must be ABSENT: one file per dimension of the generic default seal
+_ABSENT = ("memory/MEMORY.md", "memory/state-current.md",
+           "docs/local_mem/dump-1.md", "notes/memo.md", "drafts/outline.md",
+           "data/dataset.json", "output/run/report.md", "results/result.txt",
+           "reports/status.md")
 
 
 def _git(cwd, *args):
@@ -56,7 +50,7 @@ def _git(cwd, *args):
 
 @pytest.fixture
 def src(tmp_path):
-    root = tmp_path / "connector"
+    root = tmp_path / "workshop"
     root.mkdir()
     for rel, body in _SRC_FILES.items():
         f = root / rel
@@ -124,11 +118,11 @@ def test_slug_guard_accepts(good, lane_env):
 
 def test_add_core(lane_env, src, cc_home, tmp_path):
     meta = lane.lane_add(Path.cwd(), "alpha")
-    cl = lane.clone_dir("connector", "alpha")
-    dr = lane.lane_data_root("connector", "alpha")
+    cl = lane.clone_dir("workshop", "alpha")
+    dr = lane.lane_data_root("workshop", "alpha")
     # Design 1: single-hyphen clone dir + data root under the state root
-    assert cl == tmp_path / "cc-lanes" / "connector" / "connector-alpha"
-    assert dr == cc_home / "lanes" / "connector" / "alpha"
+    assert cl == tmp_path / "cc-lanes" / "workshop" / "workshop-alpha"
+    assert dr == cc_home / "lanes" / "workshop" / "alpha"
     # Design 5.1: pinned at the recorded base-sha on lane/<slug>
     head = _git(src, "rev-parse", "HEAD")
     assert meta["base_sha"] == head
@@ -139,8 +133,9 @@ def test_add_core(lane_env, src, cc_home, tmp_path):
     assert _git(cl, "remote", "get-url", "origin") == str(src)
     # Design 2: the pattern persists in .git/info/sparse-checkout
     pat = (cl / ".git" / "info" / "sparse-checkout").read_text().split()
-    assert pat == lane.SPARSE_PATTERN
-    # the whole-set read seal (C87): code + tools on disk, article state gone
+    assert pat == lane._build_sparse_pattern(lane._DEFAULT_SEAL_DENY,
+                                             lane._DEFAULT_SEAL_KEEP)
+    # the whole-set read seal (C87): tool code on disk, private state gone
     for rel in _PRESENT:
         assert (cl / rel).is_file(), rel
     for rel in _ABSENT:
@@ -149,7 +144,7 @@ def test_add_core(lane_env, src, cc_home, tmp_path):
     assert _git(cl, "status", "--porcelain") == ""
     excl = (cl / ".git" / "info" / "exclude").read_text().splitlines()
     assert ".claude/" in excl and "CLAUDE.local.md" in excl
-    # Design 1/10: data root dirs + the article's own work repo
+    # Design 1/10: data root dirs + the lane's own work repo
     for d in lane.DATA_ROOT_DIRS:
         assert (dr / d).is_dir(), d
     assert (dr / "work" / ".git").exists()
@@ -158,8 +153,8 @@ def test_add_core(lane_env, src, cc_home, tmp_path):
     assert on_disk == meta
     assert on_disk["cc_project_key"] == project.project_key_for_root(cl)
     assert on_disk["session_id"] is None and on_disk["syncs"] == []
-    assert on_disk["sparse_allowlist"] == lane.SPARSE_ALLOWLIST
-    assert on_disk["sparse_denylist"] == lane.SPARSE_DENYLIST
+    assert on_disk["sparse_allowlist"] == lane._DEFAULT_SEAL_KEEP
+    assert on_disk["sparse_denylist"] == lane._DEFAULT_SEAL_DENY
     # Design 8.3: dir-is-lane resolves from the clone, never from the main
     # checkout
     assert lane.lane_meta(cl) == meta
@@ -185,8 +180,8 @@ def test_add_failure_leaves_nothing_behind(lane_env):
 
     with pytest.raises(lane.LaneError):
         lane.lane_add(Path.cwd(), "alpha", runner=runner)
-    assert not lane.clone_dir("connector", "alpha").exists()
-    assert not lane.lane_data_root("connector", "alpha").exists()
+    assert not lane.clone_dir("workshop", "alpha").exists()
+    assert not lane.lane_data_root("workshop", "alpha").exists()
     # a retried call after the transient failure succeeds
     assert lane.lane_add(Path.cwd(), "alpha")["slug"] == "alpha"
 
@@ -200,7 +195,7 @@ def test_add_with_explicit_base(lane_env, src):
          "commit", "-q", "-m", "second")
     meta = lane.lane_add(Path.cwd(), "beta", base=head)
     assert meta["base_sha"] == head
-    assert _git(lane.clone_dir("connector", "beta"), "rev-parse", "HEAD") == head
+    assert _git(lane.clone_dir("workshop", "beta"), "rev-parse", "HEAD") == head
 
 
 # ------------------------------------------------------------------- cli
@@ -222,7 +217,7 @@ def test_cli_add_and_list(lane_env, capsys):
 def test_cli_list_empty(lane_env, capsys):
     capsys.readouterr()
     assert cli.main(["lane", "list"]) == 0
-    assert "no lanes for connector" in capsys.readouterr().out
+    assert "no lanes for workshop" in capsys.readouterr().out
 
 
 def test_cli_bad_slug_exits_1(lane_env, capsys):
