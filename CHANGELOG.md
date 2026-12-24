@@ -2,6 +2,12 @@
 
 All notable changes to cc-continuity are documented here.
 
+## [0.3.97] - 2026-12-24
+
+### Added
+
+- The watchdog now watches the smart plug itself (issue #127). When the DGX dropped on 21 Dec while the Kasa plug was off the network at the same time, the auto power-cycle chain ended in `power_cycle_failed:plug unreachable` as a log-only line: a successful cycle pushes `dgx_power_cycle`, a failed one pushed nothing, so the recovery chain degraded silently. On every tick, only when `power_plug_ip` is configured, the daemon TCP-connect-probes the plug's own port (2 s timeout, no protocol exchange - the handshake is the answer; the localhost daemon is not the probe target, since KeepAlive keeps the daemon while the relay can be gone). The surface is edge-triggered: the first unreachable reading pushes the new `plug_down` event (urgent) and the return pushes `plug_up` (high), never more than once per transition (push-storm rule), with the edge state riding the tick context (crash-reset acceptable). The probe sits next to `probe_health` as `probe_plug_reachable(cfg)` and is injectable through `TickCtx.plug_probe` like every other I/O boundary (P10-D12: never raises). Six tests were written first: the DOWN edge pushes once, no re-push while down, the UP edge pushes once, no probe at all without a configured plug IP, and the two new push templates (exact strings plus body cap).
+
 ## [0.3.96] - 2026-12-20
 
 ### Added
