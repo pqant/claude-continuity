@@ -16,6 +16,7 @@ import os
 import re
 import shutil
 import signal
+import socket
 import subprocess
 import time
 import traceback
@@ -143,6 +144,31 @@ def probe_health(cfg: dict) -> bool:
         return False
     return proc.returncode == 0 and \
         proc.stdout.decode(errors="replace").strip() == "200"
+
+
+#: seconds the plug TCP probe waits for the handshake (a tick must not
+#: stall behind a dead Wi-Fi client).
+PLUG_PROBE_TIMEOUT_S = 2.0
+
+
+def probe_plug_reachable(cfg: dict, timeout: float = PLUG_PROBE_TIMEOUT_S) -> bool:
+    """Smart-plug reachability: a direct TCP connect to the plug's own
+    Kasa port - the most direct signal that the plug is on the network
+    (the 21 Dec lesson: the plug was off the LAN, the power-cycle chain
+    ended in a log-only ``power_cycle_failed``, no push). The localhost
+    daemon is NOT the probe target: it can be alive while the plug is
+    gone (KeepAlive keeps the daemon, not the relay). No protocol
+    exchange - the handshake is the answer. Empty ip → True (the tick
+    gate skips the call; unconfigured must never read as DOWN)."""
+    ip = str(cfg.get("power_plug_ip") or "").strip()
+    if not ip:
+        return True
+    port = int(cfg.get("power_plug_port", power_plug.DEFAULT_PLUG_PORT))
+    try:
+        with socket.create_connection((ip, port), timeout=timeout):
+            return True
+    except OSError:
+        return False
 
 
 # Phase 22 (frozen-turn escalation): the liveness probe (/health) says UP even
@@ -900,6 +926,13 @@ class TickCtx:
     cycle: object = None  # () -> dict (cycle_power); None = no auto-cycle
     last_cycle_ts: object = None  # () -> float | None (cooldown state)
     record_cycle_ts: object = None  # (ts: float) -> None
+    # Smart-plug reachability (the 21 Dec lesson): plug_probe is
+    # () -> bool (direct TCP connect to the plug's Kasa port); plug_up
+    # is the edge state - UP-until-probed, so a plug already down at
+    # daemon start pushes once on the first tick (crash-reset
+    # acceptable: simple state on the ctx, no new abstraction).
+    plug_probe: object = None
+    plug_up: bool = True
     sleep: object = None  # (s: float) -> None (settle pauses; tests pin)
     # Phase 21: the exit-hang fast pass (check_exit_hangs). None = the
     # fast pass is disabled. exit_hang_killed is the daemon-lifetime
@@ -1296,6 +1329,39 @@ def _try_power_cycle(ctx: TickCtx, line: dict, hs: HealthState,
             + str(res.get("error", "unknown"))[:60])
 
 
+def _watch_plug(ctx: TickCtx, line: dict) -> None:
+    """Edge-triggered smart-plug reachability (the 21 Dec lesson: a
+    failed power-cycle was log-only - a DOWN plug silently degraded the
+    DGX recovery chain, no push). Per tick, ONLY when power_plug_ip is
+    configured: TCP-probe the plug and push once on each transition
+    (UP→DOWN ``plug_down``, DOWN→UP ``plug_up`` - per-tick pushes are
+    the push-storm rule). The edge state rides the ctx (crash-reset
+    acceptable). Never raises (P10-D12)."""
+    if ctx.plug_probe is None:
+        return  # probe not wired (old ctx / tests): silent
+    ip = str(ctx.cfg.get("power_plug_ip") or "").strip()
+    if not ip:
+        return  # plug unconfigured: the feature is off
+    try:
+        ok = bool(ctx.plug_probe())
+    except Exception:
+        _log_error("plug_probe")
+        ok = False
+    if ok == ctx.plug_up:
+        return  # no edge: silent (the per-tick silence is the point)
+    ctx.plug_up = ok
+    if ok:
+        _push(ctx.cfg, "plug_up", slug="", nnn=0,
+              host=notify.host(), plug=ip)
+        line["events"].append("plug_up")
+    else:
+        _push(ctx.cfg, "plug_down", slug="", nnn=0,
+              host=notify.host(), plug=ip,
+              port=int(ctx.cfg.get("power_plug_port",
+                                   power_plug.DEFAULT_PLUG_PORT)))
+        line["events"].append("plug_down")
+
+
 def tick(ctx: TickCtx) -> dict:
     """One watchdog tick: probe → health transitions → per-live-session
     (verify → resolve → capture → classify → act). Returns the tick's
@@ -1355,6 +1421,12 @@ def tick(ctx: TickCtx) -> dict:
     #     the generation health in _escalate_frozen — one relay, one
     #     30-min window.
     _try_power_cycle(ctx, line, ctx.health, now)
+
+    # 1c. smart-plug reachability (the 21 Dec lesson): the power-cycle
+    #     chain degrades silently when the plug itself is off the
+    #     network - surface the plug's own state as edge-triggered
+    #     plug_down / plug_up pushes.
+    _watch_plug(ctx, line)
 
     # 2. live sessions (P10-D5)
     try:
@@ -1827,7 +1899,7 @@ def run_forever(cfg: dict, *, max_ticks: int | None = None,
                 record_cycle_ts=None, list_panes=None,
                 ps_snapshot=None, read_transcript=None, kill=None,
                 is_alive=None, kill_session=None, probe_gen=None,
-                proc_start=None) -> int:
+                proc_start=None, plug_probe=None) -> int:
     """The watchdog loop (P10-D2 ``watchdog run`` — the plist AND the
     integration tests use it). ``watchdog_enabled: false`` → return 0
     immediately (after config load, before the loop — no tick, no I/O).
@@ -1863,6 +1935,11 @@ def run_forever(cfg: dict, *, max_ticks: int | None = None,
                        else load_last_cycle_ts),
         record_cycle_ts=(record_cycle_ts if record_cycle_ts is not None
                          else save_last_cycle_ts),
+        # the parameter is plug_probe (NOT probe_plug_reachable - the
+        # Phase 22 shadowing lesson: a same-named parameter would make
+        # the default lambda call None).
+        plug_probe=(plug_probe if plug_probe is not None
+                    else (lambda: probe_plug_reachable(cfg))),
         list_panes=list_panes if list_panes is not None else list_tmux_panes,
         ps_snapshot=ps_snapshot if ps_snapshot is not None else ps_tree,
         read_transcript=(read_transcript if read_transcript is not None

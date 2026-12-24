@@ -397,6 +397,8 @@ TAGS: dict[str, str] = {
     "dgx_down": "electric_plug",
     "dgx_up": "electric_plug",
     "dgx_power_cycle": "electric_plug",
+    "plug_down": "electric_plug",
+    "plug_up": "electric_plug",
     "turn_dead": "warning",
     "turn_recovered": "warning",
     "freeze_detected": "snowflake",
@@ -494,6 +496,17 @@ def build_message(event: str, *, slug: str, nnn: int,
         t, pr = "🔌 cc-continuity: DGX power-cycling (auto)", "urgent"
         lines = [(f"down for {_fmt_minutes(fields['downtime_s'])} — relay "
                   "cycled; expect ~15-20 min until models are loaded")]
+    elif event == "plug_down":
+        # the 21 Dec lesson: a failed power-cycle was log-only - the
+        # plug being off the LAN degraded the recovery chain silently
+        t, pr = "🔌 cc-continuity: smart plug unreachable", "urgent"
+        lines = [(f"host={fields['host']} plug={fields['plug']}:"
+                  f"{fields['port']} unreachable - DGX auto power-cycle "
+                  "cannot run; check the plug's power/Wi-Fi")]
+    elif event == "plug_up":
+        t, pr = "🔌 cc-continuity: smart plug back", "high"
+        lines = [(f"host={fields['host']} plug={fields['plug']} reachable "
+                  "again - auto power-cycle restored")]
     elif event == "turn_dead":
         t, pr = "⟲ cc-continuity: turn died — recovering", "high"
         lines = [(f"proj={slug} {p} idle {fields['idle_minutes']}m — "
