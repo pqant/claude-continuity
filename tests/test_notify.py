@@ -235,6 +235,23 @@ def test_build_message_dgx_up_formats_downtime():
     assert b == "down for 1h 05m — nudges resume"
 
 
+def test_build_message_plug_down():
+    t, b, pr = notify.build_message("plug_down", slug="", nnn=0,
+                                    host="mac-mini", plug="192.0.2.34",
+                                    port=9999)
+    assert (t, pr) == ("🔌 cc-continuity: smart plug unreachable", "urgent")
+    assert b == ("host=mac-mini plug=192.0.2.34:9999 unreachable - DGX "
+                 "auto power-cycle cannot run; check the plug's power/Wi-Fi")
+
+
+def test_build_message_plug_up():
+    t, b, pr = notify.build_message("plug_up", slug="", nnn=0,
+                                    host="mac-mini", plug="192.0.2.34")
+    assert (t, pr) == ("🔌 cc-continuity: smart plug back", "high")
+    assert b == ("host=mac-mini plug=192.0.2.34 reachable again - auto "
+                 "power-cycle restored")
+
+
 def test_build_message_turn_dead_first_nudge():
     t, b, pr = notify.build_message("turn_dead", slug="spike-repo", nnn=7,
                                     idle_minutes=47, max_nudges=3)
@@ -295,6 +312,8 @@ def test_watchdog_bodies_under_200_chars():
     for ev, kw in [
         ("dgx_down", dict(host="a" * 60, interval_min=60)),
         ("dgx_up", dict(downtime_s=10 ** 6)),
+        ("plug_down", dict(host="a" * 60, plug="192.0.2.34", port=9999)),
+        ("plug_up", dict(host="a" * 60, plug="192.0.2.34")),
         ("turn_dead", dict(idle_minutes=10 ** 9, max_nudges=99)),
         ("turn_recovered", dict(nudge=99)),
         ("freeze_detected", {}),
@@ -584,7 +603,8 @@ def test_tags_dict_covers_all_events():
                "handoff_verified", "rotation_complete", "resumed",
                "needs_human", "error", "task_done", "session_end",
                "stop_done", "notification", "dgx_down", "dgx_up",
-               "dgx_power_cycle", "turn_dead", "turn_recovered",
+               "dgx_power_cycle", "plug_down", "plug_up",
+               "turn_dead", "turn_recovered",
                "freeze_detected", "exit_hang", "frozen_nudge",
                "zombie_cleaned"):
         assert notify.TAGS[ev], ev

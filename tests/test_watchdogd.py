@@ -38,7 +38,8 @@ class FakeIO:
     def __init__(self, pane=PROMPT_PANE, health_ok=True, sessions=None,
                  panes=None, procmap=None, transcript=None,
                  alive_pids=None, kill_result="term",
-                 kill_session_result=True, gen_ok=True, process_start=0.0):
+                 kill_session_result=True, gen_ok=True, process_start=0.0,
+                 plug_ok=True):
         self.pane = pane
         self.ok = health_ok
         self.sessions = sessions
@@ -69,6 +70,9 @@ class FakeIO:
         # Phase 22: the generation probe (frozen-turn escalation)
         self.gen_ok = gen_ok
         self.gen_probe_calls = 0
+        # smart-plug reachability probe (TCP connect; True/False/list/Exception)
+        self.plug_ok = plug_ok
+        self.plug_probe_calls = 0
 
     def list_panes(self, target):
         if self.panes is None:
@@ -131,6 +135,16 @@ class FakeIO:
             return self.gen_ok[min(self.gen_probe_calls - 1,
                                    len(self.gen_ok) - 1)]
         return self.gen_ok
+
+    def plug_probe(self):
+        self.plug_probe_calls += 1
+        if isinstance(self.plug_ok, Exception):
+            raise self.plug_ok
+        if isinstance(self.plug_ok, list):
+            # a list is a call sequence; the last value repeats
+            return self.plug_ok[min(self.plug_probe_calls - 1,
+                                    len(self.plug_ok) - 1)]
+        return self.plug_ok
 
     def recover(self):
         self.recover_calls += 1
@@ -1581,6 +1595,66 @@ def test_tick_no_power_cycle_without_plug_ip(cc_home, monkeypatch):
     ctx = _down_ctx(io, {}, now=now)  # no power_plug_ip in cfg
     watchdogd.tick(ctx)
     assert io.cycle_calls == 0
+
+
+# --- smart-plug reachability (the 21 Dec lesson) ------------------------------
+#
+# When the DGX fell while the Kasa plug was off the network (21 Dec 06:58),
+# the power-cycle chain ended in `power_cycle_failed:plug unreachable` as a
+# LOG-ONLY line - no push, the operator learned too late. A direct per-tick
+# TCP probe of the plug surfaces the outage itself: UP->DOWN and DOWN->UP
+# each push exactly once (edge-triggered, the push-storm rule); the state
+# rides the ctx (crash-reset acceptable, P10-D12: never raises).
+
+
+def _plug_ctx(io, cfg_over=None, now=10_000.0):
+    """A ctx with the plug wired: power_plug_ip set + plug_probe from io."""
+    cfg = {"power_plug_ip": "192.0.2.34"}
+    cfg.update(cfg_over or {})
+    ctx = _ctx(io, cfg_over=cfg, now=now)
+    ctx.plug_probe = io.plug_probe
+    return ctx
+
+
+def test_tick_plug_down_edge_pushes_once(cc_home, monkeypatch):
+    io = FakeIO(health_ok=True, plug_ok=False)
+    pushes = _capture_pushes(monkeypatch)
+    ctx = _plug_ctx(io)
+    line = watchdogd.tick(ctx)
+    assert io.plug_probe_calls == 1
+    assert "plug_down" in line["events"]
+    assert sum(1 for ev, *_ in pushes if ev == "plug_down") == 1
+
+
+def test_tick_plug_down_not_repushed_while_down(cc_home, monkeypatch):
+    io = FakeIO(health_ok=True, plug_ok=False)
+    pushes = _capture_pushes(monkeypatch)
+    ctx = _plug_ctx(io)
+    watchdogd.tick(ctx)              # UP->DOWN: pushes
+    line2 = watchdogd.tick(ctx)      # same ctx: the edge state rode it
+    assert "plug_down" not in line2["events"]
+    assert sum(1 for ev, *_ in pushes if ev == "plug_down") == 1
+
+
+def test_tick_plug_up_edge_pushes_once(cc_home, monkeypatch):
+    io = FakeIO(health_ok=True, plug_ok=[False, True])
+    pushes = _capture_pushes(monkeypatch)
+    ctx = _plug_ctx(io)
+    watchdogd.tick(ctx)              # UP->DOWN
+    line2 = watchdogd.tick(ctx)      # DOWN->UP: the recovery edge
+    assert "plug_up" in line2["events"]
+    assert sum(1 for ev, *_ in pushes if ev == "plug_up") == 1
+
+
+def test_tick_plug_probe_off_without_plug_ip(cc_home, monkeypatch):
+    # power_plug_ip empty -> the probe never runs (and never pushes)
+    io = FakeIO(health_ok=True, plug_ok=False)
+    pushes = _capture_pushes(monkeypatch)
+    ctx = _plug_ctx(io, {"power_plug_ip": ""})
+    line = watchdogd.tick(ctx)
+    assert io.plug_probe_calls == 0
+    assert not any(e in ("plug_down", "plug_up") for e in line["events"])
+    assert not any(ev in ("plug_down", "plug_up") for ev, *_ in pushes)
 
 
 # --- Phase 21: exit-hang daemon I/O --------------------------------------------
