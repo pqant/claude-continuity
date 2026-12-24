@@ -429,6 +429,18 @@ just the route) is healed by cutting its power:
 - **Push**: `dgx_power_cycle` (urgent) only on a successful cycle start;
   failures are log-line + event (surfaced via the digest relay) — one
   push per failed attempt would spam the phone.
+- **Plug watch (0.3.97, issue #127)**: when `power_plug_ip` is set, every
+  tick also TCP-connect-probes the plug's own port (`power_plug_port`,
+  default 9999; 2 s timeout, handshake only - no protocol exchange; the
+  localhost
+  daemon is not the probe target, since KeepAlive keeps it up while the
+  relay may be gone). Edge-triggered pushes: the first unreachable
+  reading fires `plug_down` (urgent), the return fires `plug_up` (high) -
+  one push per transition, never per tick (the push-storm rule). A failed
+  cycle stays log-only by design; what degraded silently on 21 Dec (the
+  plug was off the LAN while the cycle chain needed it) is now announced
+  by the plug's own edges. The edge state rides the tick context
+  (crash-reset acceptable); the probe never raises (P10-D12).
 
 ### Digest relay (Phase 13 — the watchdog log in Claude Code)
 
